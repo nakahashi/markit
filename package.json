@@ -10,7 +10,8 @@
     "debug": "electron-vite build && electron --inspect=5858 .",
     "dev": "electron-vite dev --watch",
     "pac": "electron-vite build && electron-packager . markit --out=lib/bin --platform=darwin --arch=arm64 --icon=icons/note.icns --overwrite --prune=true",
-    "test": "electron-vite build && mocha 'test/**/*.spec.mjs'"
+    "test": "electron-vite build && mocha 'test/**/*.spec.mjs'",
+    "prepare": "git config --local commit.template .gitmessage.txt || true"
   },
   "author": "nakahashi",
   "repository": {
