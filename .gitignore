@@ -3,6 +3,9 @@ lib
 posts
 out
 
+# Claude Code（個人用の指示）
+CLAUDE.local.md
+
 # エディタ
 .vscode
 
