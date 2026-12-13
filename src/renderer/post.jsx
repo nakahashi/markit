@@ -1,6 +1,8 @@
 import {Container, Row, Col} from 'react-bootstrap';
 import React from 'react';
 import {createRoot} from 'react-dom/client';
+import '../../vendor/bootstrap/css/bootstrap.min.css';
+import '../../vendor/font-awesome/css/font-awesome.min.css';
 import './style.scss';
 
 // preload.js で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
@@ -24,9 +26,9 @@ class Post extends React.Component {
   async componentDidMount() {
     const {content, autoResize} = await markit.init();
     this.setState(content ? { content, autoResize } : { autoResize });
-    markit.onContentChanged(::this.handleFileUpdate);
+    markit.onContentChanged(this.handleFileUpdate);
 
-    window.addEventListener('resize', ::this.handleResize);
+    window.addEventListener('resize', this.handleResize);
     this.height = window.innerHeight;
     markit.show();
   }
@@ -37,13 +39,13 @@ class Post extends React.Component {
     }
   }
 
-  handleFileUpdate(content) {
+  handleFileUpdate = (content) => {
     if (content) {
       this.setState(this.createStateByDiff({ content }));
     }
   }
 
-  handleResize(event) {
+  handleResize = (event) => {
     // scrollHeight: 入力内容全体
     // offsetHeight: 要素の大きさ
     const textarea = document.getElementById('editor');
@@ -64,11 +66,11 @@ class Post extends React.Component {
     this.height = window.innerHeight;
   }
 
-  handleBlur(event) {
+  handleBlur = (event) => {
     markit.save(event.target.value);
   }
 
-  handleChange(event) {
+  handleChange = (event) => {
     const textarea = event.target;
 
     if (this.state.autoResize) {
@@ -81,11 +83,11 @@ class Post extends React.Component {
     this.setState(this.createStateByDiff({ content: textarea.value }));
   }
 
-  handlePlus(event) {
+  handlePlus = (event) => {
     markit.addPost();
   }
 
-  handleRemove(event) {
+  handleRemove = (event) => {
     markit.removePost();
   }
 
@@ -98,12 +100,12 @@ class Post extends React.Component {
         <Container><Row><div className="header fix-width">
           <Col xs={6}>
             <span className="fa fa-plus header-button dragholl"
-              onClick={::this.handlePlus}
+              onClick={this.handlePlus}
             />
           </Col>
           <Col xs={6}><div className="remove-icon">
             <span className="fa fa-remove pull-right header-button dragholl"
-              onClick={::this.handleRemove}
+              onClick={this.handleRemove}
             />
           </div></Col>
         </div></Row></Container>
@@ -111,8 +113,8 @@ class Post extends React.Component {
           <textarea id="editor" className="fix-width fix-height"
             style={textareaStyle}
             value={this.state.content}
-            onChange={::this.handleChange}
-            onBlur={::this.handleBlur}
+            onChange={this.handleChange}
+            onBlur={this.handleBlur}
           />
         </div>
       </div>

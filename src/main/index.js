@@ -27,7 +27,8 @@ app.on('ready', () => {
     status = {};
   }
 
-  status.folder = path.resolve(path.join(__dirname, '../posts'));
+  // __dirname は out/main
+  status.folder = path.resolve(path.join(__dirname, '../../posts'));
   try {
     fs.accessSync(`${status.folder}/trash`);
   } catch (err) {
@@ -132,7 +133,7 @@ function _createTrayMenu() {
   ];
 
   const menu = Menu.buildFromTemplate(menuTemplate);
-  const trayIcon = new Tray(`${__dirname}/../icons/tag-32.png`);
+  const trayIcon = new Tray(path.join(__dirname, '../../icons/tag-32.png'));
   trayIcon.setContextMenu(menu);
   trayIcon.setToolTip(app.name);
 }

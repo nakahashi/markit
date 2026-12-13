@@ -2,16 +2,15 @@
   "name": "markit",
   "version": "0.1.0",
   "description": "",
-  "main": "dist/main.js",
+  "main": "out/main/index.js",
   "scripts": {
-    "build": "webpack-cli --config webpack.dev.js",
-    "watch": "webpack-cli --config webpack.dev.js --watch",
-    "start": "electron . --enable-logging",
-    "debug": "electron --inspect=5858 .",
-    "dev": "concurrently -k -n webpack,electron \"npm run watch\" \"wait-on dist/main.js dist/preload.js dist/renderer/post.js && electronmon .\"",
-    "pac": "electron-packager . markit --out=lib/bin --platform=darwin --arch=arm64 --icon=icons/note.icns --overwrite --prune=true",
-    "test": "npm run build && mocha 'test/**/*.spec.mjs'",
-    "predev": "rm -rf dist"
+    "build": "electron-vite build",
+    "watch": "electron-vite build --watch",
+    "start": "electron-vite preview",
+    "debug": "electron-vite build && electron --inspect=5858 .",
+    "dev": "electron-vite dev --watch",
+    "pac": "electron-vite build && electron-packager . markit --out=lib/bin --platform=darwin --arch=arm64 --icon=icons/note.icns --overwrite --prune=true",
+    "test": "electron-vite build && mocha 'test/**/*.spec.mjs'"
   },
   "author": "nakahashi",
   "repository": {
@@ -20,19 +19,12 @@
   },
   "license": "ISC",
   "devDependencies": {
-    "@babel/core": "^8.1.7",
-    "@babel/plugin-proposal-function-bind": "^8.1.5",
-    "@babel/preset-env": "^8.1.5",
-    "@babel/preset-react": "^8.1.5",
     "@electron/packager": "^20.3.1",
-    "babel-loader": "^10.1.1",
+    "@vitejs/plugin-react": "^6.3.1",
     "chai": "^6.3.0",
     "chokidar": "^6.0.1",
-    "concurrently": "^10.1.0",
-    "copy-webpack-plugin": "^14.0.0",
-    "css-loader": "^7.1.5",
     "electron": "^45.7.0",
-    "electronmon": "^2.0.4",
+    "electron-vite": "^6.0.0",
     "eslint": "^10.17.0",
     "mocha": "^12.0.3",
     "playwright-core": "^1.66.0",
@@ -40,19 +32,12 @@
     "react-bootstrap": "^2.10.10",
     "react-dom": "^19.3.1",
     "sass": "^1.109.0",
-    "sass-loader": "^17.1.1",
     "sprintf-js": "^1.1.3",
-    "style-loader": "^4.0.0",
-    "wait-on": "^9.5.1",
-    "webpack": "^5.113.0",
-    "webpack-cli": "^7.3.3",
-    "webpack-merge": "^6.0.1"
+    "vite": "^8.4.2"
   },
-  "electronmon": {
-    "patterns": [
-      "!src/**",
-      "!test/**",
-      "!posts/**"
-    ]
+  "overrides": {
+    "electron-vite": {
+      "rolldown": "~1.4.0"
+    }
   }
 }

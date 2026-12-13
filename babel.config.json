@@ -1,7 +1,0 @@
-{
-  "presets": [
-    ["@babel/preset-env", { "targets": { "electron": "45" } }],
-    "@babel/preset-react"
-  ],
-  "plugins": ["@babel/plugin-proposal-function-bind"]
-}

@@ -85,7 +85,7 @@ export default class PostManager {
       width, height, frame: false, show: false,
       fullscreen: false, minimizable: true, maximizable: false,
       webPreferences: {
-        preload: path.join(__dirname, 'preload.js')
+        preload: path.join(__dirname, '../preload/index.js')
       }
     };
 
@@ -100,7 +100,12 @@ export default class PostManager {
     instance.path = fullPath;
 
     window.instance = instance;
-    window.loadURL(`file://${__dirname}/renderer/post.html`);
+    // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む
+    if (process.env.ELECTRON_RENDERER_URL) {
+      window.loadURL(process.env.ELECTRON_RENDERER_URL);
+    } else {
+      window.loadFile(path.join(__dirname, '../renderer/index.html'));
+    }
     window.setMenu(null);
 
     const updateBounds = () => {
