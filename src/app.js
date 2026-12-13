@@ -1,6 +1,5 @@
 import electron from 'electron';
-import chokidar from 'chokidar';
-import storage from 'electron-json-storage';
+import {watch} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
 
@@ -16,6 +15,7 @@ const ipcMain = electron.ipcMain;
 const STATUS_FILE = path.join(app.getPath('userData'), './status.json');
 
 const _postManager = new PostManager();
+_postManager.registerIpc(ipcMain);
 let _watcher = null;
 
 app.on('ready', () => {
@@ -31,7 +31,7 @@ app.on('ready', () => {
   try {
     fs.accessSync(`${status.folder}/trash`);
   } catch (err) {
-    fs.mkdirSync(`${status.folder}/trash`);
+    fs.mkdirSync(`${status.folder}/trash`, {recursive: true});
   }
 
   _postManager.start(status);
@@ -42,8 +42,7 @@ app.on('ready', () => {
     _createTrayMenu();
   }
 
-  _watcher = chokidar.watch(_postManager.folder, {ignoreInitial: true});
-  _watcher.on('add', _postManager.open.bind(_postManager));
+  _watchFolder();
 });
 
 app.on('before-quit', (event) => {
@@ -55,33 +54,36 @@ app.on('window-all-closed', () => {});
 
 ipcMain.on('add-post', () => _postManager.add());
 
-ipcMain.on('remove-post', (_e, fullPath) => {
-  _postManager.remove(fullPath)
-});
+ipcMain.on('remove-post', (e) => _postManager.remove(e.sender));
+
+// 付箋フォルダ直下に増えたファイルを付箋として開く（trash 配下は対象外）
+function _watchFolder() {
+  _watcher = watch(_postManager.folder, {ignoreInitial: true, depth: 0});
+  _watcher.on('add', _postManager.open.bind(_postManager));
+}
+
+async function _selectFolder() {
+  const options = {
+    title: '付箋フォルダを選択してください。',
+    properties: ['openDirectory']
+  };
+  const {canceled, filePaths} = await dialog.showOpenDialog(options);
+  if (!canceled && filePaths[0]) {
+    await _watcher.close();
+
+    _postManager.changeFolder(filePaths[0]);
+    _watchFolder();
+  }
+}
 
 function _createMenu() {
   const menuTemplate = [
     {
-      label: app.getName(),
+      label: app.name,
       submenu: [
-        { label: '付箋フォルダ指定...', click: ()=> {
-          const options = {
-            title: '付箋フォルダを選択してください。',
-            properties: ['openDirectory']
-          };
-          const directories = dialog.showOpenDialog(options);
-          if (directories && directories[0]) {
-            _watcher.close();
-
-            _postManager.changeFolder(directories[0]);
-            _watcher = chokidar.watch(_postManager.folder, {ignoreInitial: true});
-            _watcher.on('add', _postManager.open.bind(_postManager));
-          }
-        }},
-        { label: '付箋フォルダを開く', click: ()=> {
-          shell.openItem(_postManager.folder);
-        }},
-        { label: '終了', accelerator: 'Cmd+Q', click: app.quit }
+        { label: '付箋フォルダ指定...', click: _selectFolder },
+        { label: '付箋フォルダを開く', click: () => shell.openPath(_postManager.folder) },
+        { label: '終了', accelerator: 'Cmd+Q', click: () => app.quit() }
       ]
     },
     {
@@ -111,7 +113,7 @@ function _createMenu() {
         {
           label: "すべて選択",
           accelerator: "CmdOrCtrl+A",
-          role: "selectall",
+          role: "selectAll",
         }
       ]
     }
@@ -124,28 +126,13 @@ function _createMenu() {
 function _createTrayMenu() {
   const menuTemplate = [
     { label: '新しい付箋', click: _postManager.add.bind(_postManager) },
-    { label: '付箋フォルダ指定...', click: ()=> {
-      const options = {
-        title: '付箋フォルダを選択してください。',
-        properties: ['openDirectory']
-      };
-      const directories = dialog.showOpenDialog(options);
-      if (directories && directories[0]) {
-        _watcher.close();
-
-        _postManager.changeFolder(directories[0]);
-        _watcher = chokidar.watch(_postManager.folder, {ignoreInitial: true});
-        _watcher.on('add', _postManager.open.bind(_postManager));
-      }
-    }},
-    { label: '付箋フォルダを開く', click: ()=> {
-      shell.openItem(_postManager.folder);
-    }},
-    { label: '終了', click: app.quit }
+    { label: '付箋フォルダ指定...', click: _selectFolder },
+    { label: '付箋フォルダを開く', click: () => shell.openPath(_postManager.folder) },
+    { label: '終了', click: () => app.quit() }
   ];
 
   const menu = Menu.buildFromTemplate(menuTemplate);
   const trayIcon = new Tray(`${__dirname}/../icons/tag-32.png`);
   trayIcon.setContextMenu(menu);
-  trayIcon.setToolTip(app.getName());
+  trayIcon.setToolTip(app.name);
 }

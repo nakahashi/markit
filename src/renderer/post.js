@@ -1,20 +1,19 @@
-import {ipcRenderer, remote} from 'electron';
 import {Container, Row, Col} from 'react-bootstrap';
-import fs from 'fs';
-import chokidar from 'chokidar';
 import React from 'react';
-import ReactDOM from 'react-dom';
+import {createRoot} from 'react-dom/client';
+import './style.scss';
+
+// preload.js で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
+const markit = window.markit;
 
 class Post extends React.Component {
   constructor(props) {
     super(props);
 
-    const win = remote.getCurrentWindow();
-    this.path = win.instance.path;
     this.height = 0;
     this.state = {
       content: '',
-      autoResize: win.instance.autoResize,
+      autoResize: false,
     };
   }
 
@@ -22,20 +21,23 @@ class Post extends React.Component {
     return Object.assign({}, this.state, diff);
   }
 
-  componentDidMount() {
-    ::this.handleFileUpdate();
-    chokidar.watch(this.path).on('change', ::this.handleFileUpdate);
-    chokidar.watch(this.path).on('unlink', () => {
-      remote.getCurrentWindow().close();
-    });
+  async componentDidMount() {
+    const {content, autoResize} = await markit.init();
+    this.setState(content ? { content, autoResize } : { autoResize });
+    markit.onContentChanged(::this.handleFileUpdate);
 
     window.addEventListener('resize', ::this.handleResize);
     this.height = window.innerHeight;
-    remote.getCurrentWindow().show();
+    markit.show();
   }
 
-  handleFileUpdate() {
-    const content = fs.readFileSync(this.path, 'utf8');
+  componentDidUpdate(_prevProps, prevState) {
+    if (prevState.autoResize !== this.state.autoResize) {
+      markit.setAutoResize(this.state.autoResize);
+    }
+  }
+
+  handleFileUpdate(content) {
     if (content) {
       this.setState(this.createStateByDiff({ content }));
     }
@@ -63,7 +65,7 @@ class Post extends React.Component {
   }
 
   handleBlur(event) {
-    fs.writeFileSync(this.path, event.target.value);
+    markit.save(event.target.value);
   }
 
   handleChange(event) {
@@ -72,7 +74,7 @@ class Post extends React.Component {
     if (this.state.autoResize) {
       const areaCotentDiff = textarea.scrollHeight - textarea.offsetHeight;
       if (areaCotentDiff > 0) {
-        resizeTo(window.innerWidth, window.innerHeight + areaCotentDiff);
+        markit.growHeight(areaCotentDiff);
       }
     }
 
@@ -80,19 +82,16 @@ class Post extends React.Component {
   }
 
   handlePlus(event) {
-    ipcRenderer.send('add-post', this.path);
+    markit.addPost();
   }
 
   handleRemove(event) {
-    ipcRenderer.send('remove-post', this.path);
-    remote.getCurrentWindow().close();
+    markit.removePost();
   }
 
   render() {
     const overflow = this.state.autoResize ? 'hidden' : 'auto';
     const textareaStyle = { overflow };
-
-    remote.getCurrentWindow().instance.autoResize = this.state.autoResize;
 
     return (
       <div className="post fix-height">
@@ -121,4 +120,4 @@ class Post extends React.Component {
   }
 }
 
-ReactDOM.render(<Post />, document.getElementById('container'));
+createRoot(document.getElementById('container')).render(<Post />);

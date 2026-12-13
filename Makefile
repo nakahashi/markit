@@ -1,13 +1,10 @@
-export
-NODE_OPTIONS := --openssl-legacy-provider
-
 .PHONY: install
 install:
 	npm install
 
 .PHONY: build
 build:
-	npx webpack --config webpack.prod.js
+	npm run build
 
 .PHONY: dev
 dev:
@@ -16,7 +13,7 @@ dev:
 .PHONY: clean
 clean:
 	rm -rf ./dist
-	rm -rf ./nodemodules
+	rm -rf ./node_modules
 
 .PHONY: run
 run:
@@ -24,7 +21,7 @@ run:
 
 .PHONY: test
 test:
-	npx mocha --compilers js:babel-register test/**/*.js
+	npm test
 
 .PHONY: dev-install
 dev-install:

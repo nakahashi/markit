@@ -1,39 +1,28 @@
 const path = require('path');
+const {merge} = require('webpack-merge');
+const CopyPlugin = require('copy-webpack-plugin');
+const common = require('./webpack.common.js');
 
-module.exports = {
+// レンダラーは nodeIntegration 無しのただのWebページとしてビルドし、
+// ファイル操作などは preload 経由でメインプロセスに頼む。
+module.exports = merge(common, {
   entry: './src/renderer/post.js',
+  target: 'web',
   output: {
     path: path.resolve(__dirname, 'dist/renderer'),
     filename: 'post.js'
   },
-  target: 'electron-renderer',
   module: {
     rules: [
       {
-        test: /\.js$/,
-        exclude: /node_modules/,
-        use: {
-          loader: 'babel-loader',
-          options:  {
-            plugins: [
-              '@babel/plugin-proposal-function-bind',
-            ],
-            presets: [
-              '@babel/preset-react',
-              [
-                '@babel/preset-env',
-                {
-                  // 必要な分だけのpolyfillを自動でインポート
-                  "useBuiltIns": "entry"
-                }
-              ]
-            ]
-          }
-        }
+        test: /\.scss$/,
+        use: ['style-loader', 'css-loader', 'sass-loader']
       }
     ]
   },
-  externals: {
-    fsevents: "require('fsevents')"
-  }
-};
+  plugins: [
+    new CopyPlugin({
+      patterns: [{from: 'src/renderer/post.html', to: 'post.html'}]
+    })
+  ]
+});

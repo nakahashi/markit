@@ -2,10 +2,11 @@
 <html>
   <head>
     <meta charset="UTF-8">
+    <!-- スタイルは style-loader が <style> で挿入するため 'unsafe-inline' が必要 -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
     <title>Electron Read Us</title>
     <link rel="stylesheet" href="../../vendor/bootstrap/css/bootstrap.min.css">
     <link rel="stylesheet" href="../../vendor/font-awesome/css/font-awesome.min.css">
-    <link rel="stylesheet" href="style.css">
   </head>
   <body>
     <div id="container" class="fix-height"></div>

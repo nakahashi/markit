@@ -1,7 +1,7 @@
 import electron from 'electron';
+import {watch} from 'chokidar';
 import sprintfjs from 'sprintf-js';
 import path from 'path';
-import electronLocalshortcut from 'electron-localshortcut';
 import fs from 'fs';
 
 const BrowserWindow = electron.BrowserWindow;
@@ -49,7 +49,7 @@ export default class PostManager {
     _closeAll(this);
 
     this.folder = path;
-    this.all = [];
+    this.all = {};
 
     _openAll(this);
   }
@@ -84,7 +84,9 @@ export default class PostManager {
     let options = {
       width, height, frame: false, show: false,
       fullscreen: false, minimizable: true, maximizable: false,
-      webPreferences: {webSecurity: false}
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js')
+      }
     };
 
     if (bounds) {
@@ -107,14 +109,33 @@ export default class PostManager {
     window.on('resize', updateBounds);
     window.on('move', updateBounds);
 
-    electronLocalshortcut.register(window,
-      'CommandOrControl+Shift+I', () => { window.openDevTools();
+    window.webContents.on('before-input-event', (event, input) => {
+      const isDevToolsKey = input.type === 'keyDown' && input.shift &&
+        (input.meta || input.control) && input.key.toLowerCase() === 'i';
+      if (isDevToolsKey) {
+        window.webContents.toggleDevTools();
+        event.preventDefault();
+      }
+    });
+
+    // 付箋ファイルの変更を画面へ反映し、削除されたら付箋を閉じる
+    const fileWatcher = watch(fullPath);
+    fileWatcher.on('change', () => {
+      if (!window.isDestroyed()) {
+        window.webContents.send('post:content-changed', _readPost(fullPath));
+      }
+    });
+    fileWatcher.on('unlink', () => {
+      if (!window.isDestroyed()) {
+        window.close();
+      }
     });
 
     // BrouserWindowインスタンスへの参照を破棄しているだけ。
     // アプリ終了後に参照残りに関連するっぽいエラーが出るが、原因不明。
     // 破棄に関してはこれだけやれば十分なはずだが…
     window.on('closed', () => {
+      fileWatcher.close();
       for(var i = 0; i < _windows.length; i++) {
         if (_windows[i] === window) {
           _windows[i] = null;
@@ -132,9 +153,34 @@ export default class PostManager {
     fs.writeFileSync(fullPath, "");
   }
 
-  remove(fullpath) {
+  // 付箋の画面(webContents)からのIPCを受け付ける
+  registerIpc(ipcMain) {
+    const windowOf = (e) => BrowserWindow.fromWebContents(e.sender);
+
+    ipcMain.handle('post:init', (e) => {
+      const instance = windowOf(e).instance;
+      return {content: _readPost(instance.path), autoResize: instance.autoResize};
+    });
+    ipcMain.on('post:save', (e, content) => {
+      fs.writeFileSync(windowOf(e).instance.path, content);
+    });
+    ipcMain.on('post:set-auto-resize', (e, autoResize) => {
+      windowOf(e).instance.autoResize = autoResize;
+    });
+    ipcMain.on('post:grow-height', (e, delta) => {
+      const window = windowOf(e);
+      const [width, height] = window.getSize();
+      window.setSize(width, height + delta);
+    });
+    ipcMain.on('post:show', (e) => windowOf(e).show());
+  }
+
+  remove(webContents) {
+    const window = BrowserWindow.fromWebContents(webContents);
+    const fullpath = window.instance.path;
     const trashedFilename = `${path.dirname(fullpath)}/trash/${path.basename(fullpath)}`;
     fs.renameSync(fullpath, trashedFilename);
+    window.close();
   }
 }
 
@@ -150,10 +196,17 @@ function _openAll(post) {
   });
 }
 
-function _closeAll(post) {
-  while(_windows.length > 0) {
-    _windows[0].close();
+function _readPost(fullPath) {
+  try {
+    return fs.readFileSync(fullPath, 'utf8');
+  } catch (e) {
+    return '';
   }
+}
+
+function _closeAll(post) {
+  // close() は非同期で、_windows からの除去は 'closed' イベントで行われる
+  [..._windows].forEach((window) => window.close());
 }
 
 function _getNewFullPath(folder) {
