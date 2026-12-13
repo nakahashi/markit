@@ -1,0 +1,55 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise", "node", "react", "react-perf"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn",
+    "perf": "warn"
+  },
+  "options": {
+    // 型情報ルール（no-floating-promises 等）を tsgo ベースで有効化
+    "typeAware": true,
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "env": {
+    "builtin": true,
+    "es2024": true
+  },
+  "settings": {
+    "react": {"version": "19"}
+  },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/react-in-jsx-scope": "off",
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "import/no-cycle": "error",
+    "eqeqeq": ["error", "smart"],
+    "import/no-unassigned-import": ["warn", {"allow": ["**/*.css", "**/*.scss"]}],
+    // 既存コードの private メンバー命名規約（_foo）に合わせる
+    "no-underscore-dangle": "off",
+    // BrowserWindow.fromWebContents() 等のファクトリが返すインスタンスを誤検知するため
+    "typescript/no-unsafe-class-instance-assignment": "off",
+    "no-console": "off"
+  },
+  "overrides": [
+    {
+      "files": ["src/main/**", "src/preload/**", "test/**", "*.config.ts"],
+      "env": {"node": true}
+    },
+    {
+      // Playwright fixture の use() を React Hook と誤認するため
+      "files": ["test/**"],
+      "rules": {"react/rules-of-hooks": "off"}
+    },
+    {
+      "files": ["src/renderer/**"],
+      "env": {"browser": true}
+    }
+  ],
+  "ignorePatterns": ["out/**", "lib/**", "vendor/**", "test-results/**", "playwright-report/**"]
+}

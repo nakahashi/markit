@@ -10,9 +10,11 @@
     "debug": "electron-vite build && electron --inspect=5858 .",
     "dev": "electron-vite dev --watch",
     "pac": "electron-vite build && electron-packager . markit --out=lib/bin --platform=darwin --arch=arm64 --icon=icons/note.icns --overwrite --prune=true",
-    "test": "npm run typecheck && electron-vite build && playwright test",
+    "test": "npm run typecheck && npm run lint && electron-vite build && playwright test",
     "prepare": "git config --local commit.template .gitmessage.txt || true",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && tsc --noEmit -p tsconfig.web.json --composite false"
+    "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && tsc --noEmit -p tsconfig.web.json --composite false",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix"
   },
   "author": "nakahashi",
   "repository": {
@@ -30,7 +32,8 @@
     "chokidar": "^6.0.1",
     "electron": "^45.7.0",
     "electron-vite": "^6.0.0",
-    "eslint": "^10.17.0",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "react": "^19.3.1",
     "react-bootstrap": "^2.10.10",
     "react-dom": "^19.3.1",
