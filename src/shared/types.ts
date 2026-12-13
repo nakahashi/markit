@@ -1,0 +1,19 @@
+// main / preload / renderer で共有する型
+
+// 付箋1枚ぶんの状態（status.json に保存される）
+export interface PostState {
+  bounds: Partial<Electron.Rectangle>;
+  autoResize: boolean;
+}
+
+// status.json の中身
+export interface AppStatus {
+  folder: string;
+  posts: Record<string, PostState>;
+}
+
+// 付箋の画面を開いたときに渡す初期値
+export interface PostInit {
+  content: string;
+  autoResize: boolean;
+}

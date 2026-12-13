@@ -1,13 +1,22 @@
-import {test as base, _electron as electron} from '@playwright/test';
+import {test as base, _electron as electron, type ElectronApplication, type Page} from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(__dirname, '..');
 
 // 付箋フォルダは out/main から見た ../../posts に固定なので、
 // ビルド結果を一時ディレクトリへコピーして本物の posts や status.json に触れずに起動する。
-export const test = base.extend({
+interface Fixtures {
+  initialPosts: Record<string, string>;
+  appDir: string;
+  postsDir: string;
+  // 同じ posts / userData でアプリを起動する（再起動のテスト用）
+  launch: () => Promise<ElectronApplication>;
+  app: ElectronApplication;
+  post: Page;
+}
+
+export const test = base.extend<Fixtures>({
   // テスト開始時に置いておく付箋ファイル { ファイル名: 内容 }
   initialPosts: [{'post_000.txt': 'hello'}, {option: true}],
 
@@ -27,10 +36,14 @@ export const test = base.extend({
     await use(path.join(appDir, 'posts'));
   },
 
-  app: async ({appDir}, use, testInfo) => {
-    const app = await electron.launch({
+  launch: async ({appDir}, use, testInfo) => {
+    await use(() => electron.launch({
       args: [appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`]
-    });
+    }));
+  },
+
+  app: async ({launch}, use, testInfo) => {
+    const app = await launch();
     // 失敗したときは trace.zip を残す（npx playwright show-trace で見られる）
     await app.context().tracing.start({screenshots: true, snapshots: true});
 

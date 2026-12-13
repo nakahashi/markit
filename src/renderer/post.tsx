@@ -1,25 +1,29 @@
 import {Container, Row, Col} from 'react-bootstrap';
-import React from 'react';
+import React, {type ChangeEvent, type FocusEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
 import './style.scss';
 
-// preload.js で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
+// preload で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
 const markit = window.markit;
 
-class Post extends React.Component {
-  constructor(props) {
-    super(props);
+interface PostProps {}
 
-    this.height = 0;
-    this.state = {
-      content: '',
-      autoResize: false,
-    };
-  }
+interface PostViewState {
+  content: string;
+  autoResize: boolean;
+}
 
-  createStateByDiff(diff) {
+class Post extends React.Component<PostProps, PostViewState> {
+  private height = 0;
+
+  state: PostViewState = {
+    content: '',
+    autoResize: false,
+  };
+
+  createStateByDiff(diff: Partial<PostViewState>): PostViewState {
     return Object.assign({}, this.state, diff);
   }
 
@@ -33,25 +37,25 @@ class Post extends React.Component {
     markit.show();
   }
 
-  componentDidUpdate(_prevProps, prevState) {
+  componentDidUpdate(_prevProps: PostProps, prevState: PostViewState) {
     if (prevState.autoResize !== this.state.autoResize) {
       markit.setAutoResize(this.state.autoResize);
     }
   }
 
-  handleFileUpdate = (content) => {
+  handleFileUpdate = (content: string) => {
     if (content) {
       this.setState(this.createStateByDiff({ content }));
     }
   }
 
-  handleResize = (event) => {
+  handleResize = () => {
     // scrollHeight: 入力内容全体
     // offsetHeight: 要素の大きさ
-    const textarea = document.getElementById('editor');
+    const textarea = document.getElementById('editor') as HTMLTextAreaElement;
     const areaCotentDiff = textarea.scrollHeight - textarea.offsetHeight;
     const resizeDiff = window.innerHeight - this.height;
-    var newState = this.state;
+    let newState = this.state;
     if (resizeDiff < 0) {
       if (areaCotentDiff > 0) {
         newState = this.createStateByDiff({ autoResize: false });
@@ -66,11 +70,11 @@ class Post extends React.Component {
     this.height = window.innerHeight;
   }
 
-  handleBlur = (event) => {
+  handleBlur = (event: FocusEvent<HTMLTextAreaElement>) => {
     markit.save(event.target.value);
   }
 
-  handleChange = (event) => {
+  handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     const textarea = event.target;
 
     if (this.state.autoResize) {
@@ -83,17 +87,17 @@ class Post extends React.Component {
     this.setState(this.createStateByDiff({ content: textarea.value }));
   }
 
-  handlePlus = (event) => {
+  handlePlus = () => {
     markit.addPost();
   }
 
-  handleRemove = (event) => {
+  handleRemove = () => {
     markit.removePost();
   }
 
   render() {
     const overflow = this.state.autoResize ? 'hidden' : 'auto';
-    const textareaStyle = { overflow };
+    const textareaStyle = { overflow } as const;
 
     return (
       <div className="post fix-height">
@@ -122,4 +126,4 @@ class Post extends React.Component {
   }
 }
 
-createRoot(document.getElementById('container')).render(<Post />);
+createRoot(document.getElementById('container')!).render(<Post />);

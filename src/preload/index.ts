@@ -1,0 +1,21 @@
+import {contextBridge, ipcRenderer} from 'electron';
+import type {PostInit} from '../shared/types';
+
+// レンダラー（付箋の画面）に公開するAPI。
+// どの付箋かはメインプロセス側で送信元ウィンドウから判断する。
+const api = {
+  init: (): Promise<PostInit> => ipcRenderer.invoke('post:init'),
+  save: (content: string) => ipcRenderer.send('post:save', content),
+  setAutoResize: (autoResize: boolean) => ipcRenderer.send('post:set-auto-resize', autoResize),
+  growHeight: (delta: number) => ipcRenderer.send('post:grow-height', delta),
+  show: () => ipcRenderer.send('post:show'),
+  addPost: () => ipcRenderer.send('add-post'),
+  removePost: () => ipcRenderer.send('remove-post'),
+  onContentChanged: (callback: (content: string) => void) => {
+    ipcRenderer.on('post:content-changed', (_e, content: string) => callback(content));
+  }
+};
+
+export type MarkitApi = typeof api;
+
+contextBridge.exposeInMainWorld('markit', api);

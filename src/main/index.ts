@@ -1,39 +1,32 @@
-import electron from 'electron';
-import {watch} from 'chokidar';
+import {app, dialog, ipcMain, Menu, shell, Tray, type MenuItemConstructorOptions} from 'electron';
+import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
 
-import PostManager from './post-manager.js'
-
-const app = electron.app;
-const Menu = electron.Menu;
-const Tray = electron.Tray;
-const shell = electron.shell;
-const dialog = electron.dialog;
-const ipcMain = electron.ipcMain;
+import PostManager from './post-manager';
+import type {AppStatus} from '../shared/types';
 
 const STATUS_FILE = path.join(app.getPath('userData'), './status.json');
 
 const _postManager = new PostManager();
 _postManager.registerIpc(ipcMain);
-let _watcher = null;
+let _watcher: FSWatcher | null = null;
 
 app.on('ready', () => {
-  let status;
+  let saved: Partial<AppStatus>;
   try {
     const content = fs.readFileSync(STATUS_FILE, 'utf8');
-    status = content ? JSON.parse(content) : {};
-  } catch (e) {
-    status = {};
+    saved = content ? JSON.parse(content) : {};
+  } catch {
+    saved = {};
   }
 
-  // __dirname は out/main
-  status.folder = path.resolve(path.join(__dirname, '../../posts'));
-  try {
-    fs.accessSync(`${status.folder}/trash`);
-  } catch (err) {
-    fs.mkdirSync(`${status.folder}/trash`, {recursive: true});
-  }
+  const status: AppStatus = {
+    posts: saved.posts ?? {},
+    // __dirname は out/main
+    folder: path.resolve(path.join(__dirname, '../../posts'))
+  };
+  fs.mkdirSync(path.join(status.folder, 'trash'), {recursive: true});
 
   _postManager.start(status);
 
@@ -46,7 +39,7 @@ app.on('ready', () => {
   _watchFolder();
 });
 
-app.on('before-quit', (event) => {
+app.on('before-quit', () => {
   const status = _postManager.stop();
   fs.writeFileSync(STATUS_FILE, JSON.stringify(status, null, '  '));
 });
@@ -60,17 +53,16 @@ ipcMain.on('remove-post', (e) => _postManager.remove(e.sender));
 // 付箋フォルダ直下に増えたファイルを付箋として開く（trash 配下は対象外）
 function _watchFolder() {
   _watcher = watch(_postManager.folder, {ignoreInitial: true, depth: 0});
-  _watcher.on('add', _postManager.open.bind(_postManager));
+  _watcher.on('add', (fullPath) => _postManager.open(fullPath));
 }
 
 async function _selectFolder() {
-  const options = {
+  const {canceled, filePaths} = await dialog.showOpenDialog({
     title: '付箋フォルダを選択してください。',
     properties: ['openDirectory']
-  };
-  const {canceled, filePaths} = await dialog.showOpenDialog(options);
+  });
   if (!canceled && filePaths[0]) {
-    await _watcher.close();
+    await _watcher?.close();
 
     _postManager.changeFolder(filePaths[0]);
     _watchFolder();
@@ -78,7 +70,7 @@ async function _selectFolder() {
 }
 
 function _createMenu() {
-  const menuTemplate = [
+  const menuTemplate: MenuItemConstructorOptions[] = [
     {
       label: app.name,
       submenu: [
@@ -90,7 +82,7 @@ function _createMenu() {
     {
       label: 'ファイル',
       submenu: [
-        { label: '新しい付箋', accelerator: 'Cmd+N', click: _postManager.add.bind(_postManager) }
+        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => _postManager.add() }
       ]
     },
     {
@@ -125,8 +117,8 @@ function _createMenu() {
 }
 
 function _createTrayMenu() {
-  const menuTemplate = [
-    { label: '新しい付箋', click: _postManager.add.bind(_postManager) },
+  const menuTemplate: MenuItemConstructorOptions[] = [
+    { label: '新しい付箋', click: () => _postManager.add() },
     { label: '付箋フォルダ指定...', click: _selectFolder },
     { label: '付箋フォルダを開く', click: () => shell.openPath(_postManager.folder) },
     { label: '終了', click: () => app.quit() }

@@ -1,0 +1,17 @@
+{
+  // main / preload と、Node で動く設定ファイル・テスト
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "lib": ["ES2024"],
+    "types": ["node"]
+  },
+  "include": [
+    "src/main/**/*",
+    "src/preload/**/*",
+    "src/shared/**/*",
+    "test/**/*",
+    "electron.vite.config.ts",
+    "playwright.config.ts"
+  ]
+}
