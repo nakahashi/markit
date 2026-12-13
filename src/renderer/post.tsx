@@ -15,6 +15,11 @@ interface PostViewState {
   autoResize: boolean;
 }
 
+const TEXTAREA_STYLE = {
+  hidden: { overflow: 'hidden' },
+  auto: { overflow: 'auto' },
+} as const;
+
 class Post extends React.Component<PostProps, PostViewState> {
   private height = 0;
 
@@ -27,7 +32,12 @@ class Post extends React.Component<PostProps, PostViewState> {
     return Object.assign({}, this.state, diff);
   }
 
-  async componentDidMount() {
+  componentDidMount() {
+    void this.setup();
+  }
+
+  // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
+  async setup() {
     const {content, autoResize} = await markit.init();
     this.setState(content ? { content, autoResize } : { autoResize });
     markit.onContentChanged(this.handleFileUpdate);
@@ -52,7 +62,10 @@ class Post extends React.Component<PostProps, PostViewState> {
   handleResize = () => {
     // scrollHeight: 入力内容全体
     // offsetHeight: 要素の大きさ
-    const textarea = document.getElementById('editor') as HTMLTextAreaElement;
+    const textarea = document.getElementById('editor');
+    if (!(textarea instanceof HTMLTextAreaElement)) {
+      return;
+    }
     const areaCotentDiff = textarea.scrollHeight - textarea.offsetHeight;
     const resizeDiff = window.innerHeight - this.height;
     let newState = this.state;
@@ -96,8 +109,7 @@ class Post extends React.Component<PostProps, PostViewState> {
   }
 
   render() {
-    const overflow = this.state.autoResize ? 'hidden' : 'auto';
-    const textareaStyle = { overflow } as const;
+    const textareaStyle = this.state.autoResize ? TEXTAREA_STYLE.hidden : TEXTAREA_STYLE.auto;
 
     return (
       <div className="post fix-height">

@@ -89,9 +89,9 @@ export default class PostManager {
 
     // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む
     if (process.env.ELECTRON_RENDERER_URL) {
-      window.loadURL(process.env.ELECTRON_RENDERER_URL);
+      void window.loadURL(process.env.ELECTRON_RENDERER_URL);
     } else {
-      window.loadFile(path.join(__dirname, '../renderer/index.html'));
+      void window.loadFile(path.join(__dirname, '../renderer/index.html'));
     }
     window.setMenu(null);
 
@@ -124,7 +124,7 @@ export default class PostManager {
     });
 
     window.on('closed', () => {
-      fileWatcher.close();
+      void fileWatcher.close();
       _windows = _windows.filter((win) => win !== window);
     });
   }

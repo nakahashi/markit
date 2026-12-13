@@ -74,8 +74,8 @@ function _createMenu() {
     {
       label: app.name,
       submenu: [
-        { label: '付箋フォルダ指定...', click: _selectFolder },
-        { label: '付箋フォルダを開く', click: () => shell.openPath(_postManager.folder) },
+        { label: '付箋フォルダ指定...', click: () => void _selectFolder() },
+        { label: '付箋フォルダを開く', click: () => void shell.openPath(_postManager.folder) },
         { label: '終了', accelerator: 'Cmd+Q', click: () => app.quit() }
       ]
     },
@@ -119,8 +119,8 @@ function _createMenu() {
 function _createTrayMenu() {
   const menuTemplate: MenuItemConstructorOptions[] = [
     { label: '新しい付箋', click: () => _postManager.add() },
-    { label: '付箋フォルダ指定...', click: _selectFolder },
-    { label: '付箋フォルダを開く', click: () => shell.openPath(_postManager.folder) },
+    { label: '付箋フォルダ指定...', click: () => void _selectFolder() },
+    { label: '付箋フォルダを開く', click: () => void shell.openPath(_postManager.folder) },
     { label: '終了', click: () => app.quit() }
   ];
 

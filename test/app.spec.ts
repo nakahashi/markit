@@ -14,7 +14,7 @@ test.describe('付箋が無いとき', () => {
   test.use({initialPosts: {}});
 
   test('付箋なしでも起動できること', async ({app}) => {
-    await app.evaluate(({app}) => app.whenReady());
+    await app.evaluate(({app: electronApp}) => electronApp.whenReady());
     expect(await windowCount(app)).toBe(0);
   });
 });
