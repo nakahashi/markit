@@ -1,40 +1,51 @@
-import {_electron as electron} from 'playwright-core';
-import {expect} from 'chai';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {test, expect} from './fixtures.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const postsFolder = path.join(root, 'posts');
+const windowCount = (app) =>
+  app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length);
 
-describe('app', function () {
-  this.timeout(60000);
+test('起動して付箋の内容が表示されること', async ({post}) => {
+  await expect(post.locator('#editor')).toHaveValue('hello');
+});
 
-  let app;
+test.describe('付箋が無いとき', () => {
+  test.use({initialPosts: {}});
 
-  beforeEach(async () => {
-    app = await electron.launch({args: [root]});
-  });
-
-  afterEach(async () => {
-    await app?.close();
-  });
-
-  it('起動できること', async () => {
+  test('付箋なしでも起動できること', async ({app}) => {
     await app.evaluate(({app}) => app.whenReady());
-    expect(await app.evaluate(({app}) => app.isReady())).to.equal(true);
+    expect(await windowCount(app)).toBe(0);
   });
+});
 
-  it('付箋の内容が表示されること', async function () {
-    const files = fs.readdirSync(postsFolder)
-      .filter((f) => fs.statSync(path.join(postsFolder, f)).isFile() && !f.startsWith('.'));
-    if (files.length === 0) {
-      this.skip();
-    }
+test('編集してフォーカスを外すとファイルに保存されること', async ({post, postsDir}) => {
+  const editor = post.locator('#editor');
+  await editor.fill('edited text');
+  await editor.blur();
 
-    const window = await app.firstWindow();
-    const editor = window.locator('#editor');
-    await editor.waitFor();
-    expect(await editor.count()).to.equal(1);
-  });
+  await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_000.txt'), 'utf8'))
+    .toBe('edited text');
+});
+
+test('ファイルを外から書き換えると画面に反映されること', async ({post, postsDir}) => {
+  fs.writeFileSync(path.join(postsDir, 'post_000.txt'), 'external change');
+
+  await expect(post.locator('#editor')).toHaveValue('external change');
+});
+
+test('+ボタンで新しい付箋が追加されること', async ({app, post, postsDir}) => {
+  const newWindow = app.waitForEvent('window');
+  await post.locator('.fa-plus').click();
+  await newWindow;
+
+  expect(fs.existsSync(path.join(postsDir, 'post_001.txt'))).toBe(true);
+  await expect.poll(() => windowCount(app)).toBe(2);
+});
+
+test('×ボタンで付箋がtrashへ移動して閉じること', async ({app, post, postsDir}) => {
+  await post.locator('.fa-remove').click();
+
+  await expect.poll(() => windowCount(app)).toBe(0);
+  expect(fs.existsSync(path.join(postsDir, 'post_000.txt'))).toBe(false);
+  expect(fs.existsSync(path.join(postsDir, 'trash', 'post_000.txt'))).toBe(true);
 });
