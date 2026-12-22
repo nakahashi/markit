@@ -3,6 +3,7 @@
 - 型チェック: `npm run typecheck` / lint: `npm run lint`（自動修正は `npm run lint:fix`）
 - 1 つのテストだけ: `npx electron-vite build && npx playwright test test/app.spec.ts -g "<テスト名>"`
   - E2E は `out/` のビルド結果を起動するので、先にビルドが必要
+- 配布用 zip の作成: `npm run dist`（`lib/` に出力）。リリースの流れは `docs/release.md`
 
 # 注意点
 - `posts/` は実際の付箋データ。`npm start` はここを読み書きするので使わない
