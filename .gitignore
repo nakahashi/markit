@@ -1,6 +1,7 @@
 # プロジェクト固有
 lib
 posts
+dev-data
 out
 
 # Claude Code（個人用の指示）

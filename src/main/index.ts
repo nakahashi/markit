@@ -6,6 +6,14 @@ import path from 'path';
 import PostManager from './post-manager';
 import type {AppStatus} from '../shared/types';
 
+// npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
+const _isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
+// __dirname は out/main
+const _dataRoot = path.resolve(__dirname, _isDev ? '../../dev-data' : '../..');
+if (_isDev) {
+  app.setPath('userData', path.join(_dataRoot, 'user-data'));
+}
+
 const STATUS_FILE = path.join(app.getPath('userData'), './status.json');
 
 const _postManager = new PostManager();
@@ -23,8 +31,7 @@ app.on('ready', () => {
 
   const status: AppStatus = {
     posts: saved.posts ?? {},
-    // __dirname は out/main
-    folder: path.resolve(path.join(__dirname, '../../posts'))
+    folder: path.join(_dataRoot, 'posts')
   };
   fs.mkdirSync(path.join(status.folder, 'trash'), {recursive: true});
 

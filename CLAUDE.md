@@ -5,7 +5,9 @@
   - E2E は `out/` のビルド結果を起動するので、先にビルドが必要
 
 # 注意点
-- `posts/` は実際の付箋データ。`npm run dev` / `npm start` はここを読み書きするので、動作確認はテスト（一時ディレクトリにコピーして起動する）で行う
+- `posts/` は実際の付箋データ。`npm start` はここを読み書きするので使わない
+  - 手で動作確認するときは `npm run dev`。こちらは `dev-data/`（posts と status.json）を使うので本物には触れない
+  - 自動の確認はテストで行う（一時ディレクトリにコピーして起動する）
 - TypeScript 7 (tsgo) を使っているため typescript-eslint は非対応。lint は oxlint + oxlint-tsgolint
 - `package.json` の `overrides`（electron-vite の rolldown を ~1.4.0 に揃える）はビルド失敗を防ぐためのもの。消さない
 - `vendor/` は Bootstrap 3 / Font Awesome をそのまま置いたもの。編集しない
