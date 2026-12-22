@@ -1,4 +1,3 @@
-import {Container, Row, Col} from 'react-bootstrap';
 import React, {type ChangeEvent, type FocusEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import '../../vendor/bootstrap/css/bootstrap.min.css';
@@ -113,18 +112,14 @@ class Post extends React.Component<PostProps, PostViewState> {
 
     return (
       <div className="post fix-height">
-        <Container><Row><div className="header fix-width">
-          <Col xs={6}>
-            <span className="fa fa-plus header-button dragholl"
-              onClick={this.handlePlus}
-            />
-          </Col>
-          <Col xs={6}><div className="remove-icon">
-            <span className="fa fa-remove pull-right header-button dragholl"
-              onClick={this.handleRemove}
-            />
-          </div></Col>
-        </div></Row></Container>
+        <div className="header fix-width">
+          <span className="fa fa-plus header-button dragholl"
+            onClick={this.handlePlus}
+          />
+          <span className="fa fa-remove remove-icon header-button dragholl"
+            onClick={this.handleRemove}
+          />
+        </div>
         <div className="body fix-height">
           <textarea id="editor" className="fix-width fix-height"
             style={textareaStyle}

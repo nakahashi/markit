@@ -44,7 +44,11 @@ $color-yellow-editor: #FDFCC1;
   background-color: $color-yellow-header;
   -webkit-app-region: drag;
   height: 30px;
-  padding-top: 8px;
+  padding: 8px 15px 0;
+  // + を左端、× を右端に置く
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
   position: absolute;
   left: 0;
   top: 0;
