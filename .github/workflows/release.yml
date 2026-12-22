@@ -1,0 +1,39 @@
+# v* のタグを push すると、macOS（Apple Silicon）版をビルドして GitHub Releases に置く
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  mac-arm64:
+    # macos-latest は Apple Silicon のランナー
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # mise.toml の Node を使う
+      - uses: jdx/mise-action@v2
+
+      - run: npm ci
+
+      # タグとアプリのバージョンがずれたまま配布しないようにする
+      - name: Check version
+        run: |
+          if [ "v$(node -p 'require("./package.json").version')" != "$GITHUB_REF_NAME" ]; then
+            echo "package.json の version とタグ ($GITHUB_REF_NAME) が一致しません" >&2
+            exit 1
+          fi
+
+      - run: npm test
+
+      - run: npm run dist
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" lib/markit-*-mac-arm64.zip --title "$GITHUB_REF_NAME" --generate-notes

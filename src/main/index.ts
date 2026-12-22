@@ -31,7 +31,7 @@ app.on('ready', () => {
 
   const status: AppStatus = {
     posts: saved.posts ?? {},
-    folder: path.join(_dataRoot, 'posts')
+    folder: _defaultFolder()
   };
   fs.mkdirSync(path.join(status.folder, 'trash'), {recursive: true});
 
@@ -52,6 +52,14 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {});
+
+// パッケージ化したアプリではバンドル（app.asar）内に書き込めないので、書類フォルダの下に置く
+function _defaultFolder() {
+  if (app.isPackaged) {
+    return path.join(app.getPath('documents'), 'markit');
+  }
+  return path.join(_dataRoot, 'posts');
+}
 
 ipcMain.on('add-post', () => _postManager.add());
 

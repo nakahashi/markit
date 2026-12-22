@@ -14,6 +14,13 @@ markitはWindows、Macで動作します。
 
 目下開発中です…
 
+## インストール（macOS / Apple Silicon）
+
+1. [Releases](https://github.com/nakahashi/markit/releases) から `markit-<version>-mac-arm64.zip` をダウンロードして展開し、`markit.app` を「アプリケーション」フォルダへ移します。
+2. 初回は開こうとするとブロックされます（Apple の署名をしていないため）。「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押すと起動できます。
+
+付箋は `~/Documents/markit` に保存されます。
+
 ファイルの扱いや操作の詳しい仕様は [外部仕様](docs/spec.md) を参照してください。
 
 ## コミットメッセージルール
