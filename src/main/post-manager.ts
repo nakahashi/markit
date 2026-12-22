@@ -26,6 +26,7 @@ export default class PostManager {
 
     this.folder = status.folder;
     this.all = all;
+    _ensureTrash(this.folder);
 
     const opened = _openAll(this);
 
@@ -42,6 +43,7 @@ export default class PostManager {
 
     this.folder = folder;
     this.all = {};
+    _ensureTrash(this.folder);
 
     _openAll(this);
   }
@@ -179,6 +181,11 @@ function _openAll(post: PostManager): string[] {
     .filter((file) => fs.statSync(path.join(post.folder, file)).isFile());
   files.forEach((file) => post.open(path.join(post.folder, file)));
   return files;
+}
+
+// 付箋フォルダと trash がなければ作る
+function _ensureTrash(folder: string) {
+  fs.mkdirSync(path.join(folder, 'trash'), {recursive: true});
 }
 
 function _readPost(fullPath: string): string {

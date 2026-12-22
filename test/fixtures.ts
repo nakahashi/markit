@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const root = path.resolve(__dirname, '..');
 
-// 付箋フォルダは out/main から見た ../../posts に固定なので、
+// 既定の付箋フォルダは out/main から見た ../../posts なので、
 // ビルド結果を一時ディレクトリへコピーして本物の posts や status.json に触れずに起動する。
 interface Fixtures {
   initialPosts: Record<string, string>;

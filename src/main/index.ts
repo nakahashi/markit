@@ -31,9 +31,8 @@ app.on('ready', () => {
 
   const status: AppStatus = {
     posts: saved.posts ?? {},
-    folder: _defaultFolder()
+    folder: _isDirectory(saved.folder) ? saved.folder : _defaultFolder()
   };
-  fs.mkdirSync(path.join(status.folder, 'trash'), {recursive: true});
 
   _postManager.start(status);
 
@@ -59,6 +58,14 @@ function _defaultFolder() {
     return path.join(app.getPath('documents'), 'markit');
   }
   return path.join(_dataRoot, 'posts');
+}
+
+function _isDirectory(folder: unknown): folder is string {
+  try {
+    return typeof folder === 'string' && fs.statSync(folder).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 ipcMain.on('add-post', () => _postManager.add());

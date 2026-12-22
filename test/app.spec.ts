@@ -78,3 +78,40 @@ test.describe('状態の保存', () => {
     expect(Object.keys(status.posts)).toEqual(['post_000.txt']);
   });
 });
+
+test.describe('付箋フォルダの変更', () => {
+  test('変更したフォルダが次回起動時に引き継がれ、trash も作られること', async ({launch}, testInfo) => {
+    const otherDir = testInfo.outputPath('other');
+    fs.mkdirSync(otherDir);
+    fs.writeFileSync(path.join(otherDir, 'post_000.txt'), 'other');
+
+    const first = await launch();
+    await first.firstWindow();
+    // フォルダ選択ダイアログの代わりに otherDir を返し、メニューから付箋フォルダを変更する
+    await first.evaluate(({dialog, Menu}, dir) => {
+      dialog.showOpenDialog = () => Promise.resolve({canceled: false, filePaths: [dir]});
+      Menu.getApplicationMenu()?.items[0].submenu?.items
+        .find((item) => item.label === '付箋フォルダ指定...')?.click();
+    }, otherDir);
+    const changed = await first.waitForEvent('window');
+    await expect(changed.locator('#editor')).toHaveValue('other');
+    expect(fs.existsSync(path.join(otherDir, 'trash'))).toBe(true);
+    await first.close();
+
+    const second = await launch();
+    const window = await second.firstWindow();
+    await expect(window.locator('#editor')).toHaveValue('other');
+    await second.close();
+  });
+
+  test('保存したフォルダがなくなっていたら既定の付箋フォルダを使うこと', async ({launch}, testInfo) => {
+    fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+    fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'),
+      JSON.stringify({folder: testInfo.outputPath('missing'), posts: {}}));
+
+    const app = await launch();
+    const window = await app.firstWindow();
+    await expect(window.locator('#editor')).toHaveValue('hello');
+    await app.close();
+  });
+});
