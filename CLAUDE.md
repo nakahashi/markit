@@ -15,5 +15,6 @@
 
 # 決め事
 - コミットメッセージは `.gitmessage.txt` の書式（先頭に絵文字、件名と本文の間は空行）
-- private なメンバー・関数には `_` を付ける（例: `_postManager`, `_resolve`）
+- クラスの private なメンバーには `#` を使う（例: `#maxPosts`, `#openWaiting()`）。TypeScript の `private` と `_` は使わない
+- モジュール内だけで使う関数・変数は export しないだけにして、`_` は付けない（例: `postManager`, `resolve`）
 - 日本語でやりとして
