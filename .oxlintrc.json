@@ -30,8 +30,8 @@
     "import/no-cycle": "error",
     "eqeqeq": ["error", "smart"],
     "import/no-unassigned-import": ["warn", {"allow": ["**/*.css", "**/*.scss"]}],
-    // 既存コードの private メンバー命名規約（_foo）に合わせる
-    "no-underscore-dangle": "off",
+    // private は # で表し、モジュール内の名前は export しないことで閉じるので、_ 付きの名前は使わない
+    "no-underscore-dangle": ["error", {"enforceInClassFields": true, "enforceInMethodNames": true}],
     // BrowserWindow.fromWebContents() 等のファクトリが返すインスタンスを誤検知するため
     "typescript/no-unsafe-class-instance-assignment": "off",
     "no-console": "off"
