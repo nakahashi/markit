@@ -63,6 +63,19 @@ test.describe('外から置いたファイルの付箋', () => {
   test('ヘッダーにファイル名を表示すること', async ({post}) => {
     await expect(post.locator('.file-name')).toHaveText('memo.md');
   });
+
+  test('Markdown のファイルならファイル名の前に Markdown マークを表示すること', async ({post}) => {
+    await expect(post.locator('.markdown-icon')).toBeVisible();
+  });
+});
+
+test.describe('Markdown ではないファイルの付箋', () => {
+  test.use({initialPosts: {'memo.txt': 'memo'}});
+
+  test('Markdown マークを表示しないこと', async ({post}) => {
+    await expect(post.locator('.file-name')).toHaveText('memo.txt');
+    await expect(post.locator('.markdown-icon')).toHaveCount(0);
+  });
 });
 
 test.describe('ファイル名が長いとき', () => {

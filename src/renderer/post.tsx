@@ -9,6 +9,21 @@ const markit = window.markit;
 
 interface PostProps {}
 
+// Markdown のファイル名か（ヘッダーのファイル名の前に Markdown マークを出す）
+function isMarkdown(fileName: string): boolean {
+  return /\.(md|markdown)$/i.test(fileName);
+}
+
+// Markdown マーク（https://github.com/dcurtis/markdown-mark 、CC0）。色は文字色に合わせる
+function MarkdownIcon() {
+  return (
+    <svg className="markdown-icon" viewBox="0 0 208 128" role="img" aria-label="Markdown">
+      <rect width="198" height="118" x="5" y="5" ry="10" fill="none" stroke="currentColor" strokeWidth="10"/>
+      <path d="M30 98V30h20l20 25 20-25h20v68H90V59L70 84 50 59v39zm125 0l-30-33h20V30h20v35h20z" fill="currentColor"/>
+    </svg>
+  );
+}
+
 interface PostViewState {
   content: string;
   autoResize: boolean;
@@ -114,6 +129,7 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   render() {
     const textareaStyle = this.state.autoResize ? TEXTAREA_STYLE.hidden : TEXTAREA_STYLE.auto;
+    const {fileName} = this.state;
 
     return (
       <div className="post fix-height">
@@ -121,8 +137,11 @@ class Post extends React.Component<PostProps, PostViewState> {
           <span className="fa fa-plus header-button dragholl"
             onClick={this.handlePlus}
           />
-          <span className="file-name" title={this.state.fileName ?? undefined}>
-            {this.state.fileName}
+          <span className="file-label">
+            {fileName && isMarkdown(fileName) && <MarkdownIcon/>}
+            <span className="file-name" title={fileName ?? undefined}>
+              {fileName}
+            </span>
           </span>
           <span className="fa fa-remove remove-icon header-button dragholl"
             onClick={this.handleRemove}

@@ -69,18 +69,35 @@ $color-yellow-editor: #FDFCC1;
   }
 }
 
-.file-name {
-  // ボタンの間の残りの幅を使い、収まらないときは後ろを ... で省略する
+// ファイル名と、その前に付けるアイコン
+.file-label {
+  // ボタンの間の残りの幅を使い、中央に寄せる
   flex: 1;
   min-width: 0;
   margin: 0 8px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  color: $color-file-name;
+}
+
+.markdown-icon {
+  // ファイル名が長くてもアイコンは縮めない
+  flex-shrink: 0;
+  width: 16px;
+  height: 10px;
+  margin-right: 4px;
+}
+
+.file-name {
+  // 収まらないときは後ろを ... で省略する
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   text-align: center;
   font-size: 13px;
   line-height: 15px;
-  color: $color-file-name;
 }
 
 .remove-icon {
