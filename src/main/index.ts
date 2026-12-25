@@ -81,7 +81,7 @@ function _watchFolder() {
 async function _selectFolder() {
   const {canceled, filePaths} = await dialog.showOpenDialog({
     title: '付箋フォルダを選択してください。',
-    properties: ['openDirectory']
+    properties: ['openDirectory', 'createDirectory']
   });
   if (!canceled && filePaths[0]) {
     await _watcher?.close();
