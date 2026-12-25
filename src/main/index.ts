@@ -32,9 +32,11 @@ app.on('ready', () => {
     saved = {};
   }
 
+  // posts のキーはファイル名だけなので、保存したフォルダを使えないときは別のフォルダの付箋に当てはめないよう捨てる
+  const savedFolder = isDirectory(saved.folder) ? saved.folder : null;
   const status: AppStatus = {
-    posts: saved.posts ?? {},
-    folder: isDirectory(saved.folder) ? saved.folder : defaultFolder(),
+    posts: savedFolder ? saved.posts ?? {} : {},
+    folder: savedFolder ?? defaultFolder(),
     maxPosts: isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS
   };
 

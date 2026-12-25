@@ -155,14 +155,22 @@ test.describe('付箋フォルダの変更', () => {
     await second.close();
   });
 
-  test('保存したフォルダがなくなっていたら既定の付箋フォルダを使うこと', async ({launch}, testInfo) => {
+  test('保存したフォルダがなくなっていたら既定の付箋フォルダを使い、前のフォルダの付箋の状態は使わないこと', async ({launch}, testInfo) => {
     fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
-    fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'),
-      JSON.stringify({folder: testInfo.outputPath('missing'), posts: {}}));
+    // 既定の付箋フォルダにある post_0.txt と同じ名前で、なくなったフォルダの状態を入れておく
+    fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({
+      folder: testInfo.outputPath('missing'),
+      posts: {'post_0.txt': {bounds: {x: 120, y: 140, width: 260, height: 300}, autoResize: false}}
+    }));
 
     const app = await launch();
     const window = await app.firstWindow();
     await expect(window.locator('#editor')).toHaveValue('hello');
+    const size = await app.evaluate(({BrowserWindow}) => {
+      const [w, h] = BrowserWindow.getAllWindows()[0].getSize();
+      return {width: w, height: h};
+    });
+    expect(size).toEqual({width: 200, height: 200});
     await app.close();
   });
 });
