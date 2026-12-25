@@ -94,12 +94,46 @@ test('+ボタンで新しい付箋が追加されること', async ({app, post, 
   expect(await windowCount(app)).toBe(2);
 });
 
-test('×ボタンで付箋がtrashへ移動して閉じること', async ({app, post, postsDir}) => {
+test('×ボタンで付箋が消え、内容が .trash に追記されること', async ({app, post, postsDir}) => {
   await post.locator('.fa-remove').click();
 
   await expect.poll(() => windowCount(app)).toBe(0);
   expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
-  expect(fs.existsSync(path.join(postsDir, 'trash', 'post_0.txt'))).toBe(true);
+  expect(fs.readFileSync(path.join(postsDir, '.trash'), 'utf8'))
+    .toMatch(/^===== post_0\.txt \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\) =====\nhello\n\n$/);
+});
+
+test.describe('同じ名前の付箋を続けて消したとき', () => {
+  test.use({initialPosts: {'post_0.txt': 'first'}});
+
+  test('前に消した内容を残したまま追記されること', async ({app, post, postsDir}) => {
+    await post.locator('.fa-remove').click();
+    await expect.poll(() => windowCount(app)).toBe(0);
+
+    // 消してすぐに同じ名前で作ると、chokidar が削除と追加をまとめて変更として扱い、付箋を開かないので少し待つ
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const reopening = app.waitForEvent('window');
+    fs.writeFileSync(path.join(postsDir, 'post_0.txt'), 'second');
+    const reopened = await reopening;
+    await expect(reopened.locator('#editor')).toHaveValue('second');
+    await reopened.locator('.fa-remove').click();
+    await expect.poll(() => windowCount(app)).toBe(0);
+
+    const trash = fs.readFileSync(path.join(postsDir, '.trash'), 'utf8');
+    expect(trash).toMatch(/post_0\.txt .*\nfirst\n\n.*post_0\.txt .*\nsecond\n\n$/s);
+  });
+});
+
+test('空の付箋は .trash に記録しないこと', async ({app, post, postsDir}) => {
+  const newWindow = app.waitForEvent('window');
+  await post.locator('.fa-plus').click();
+  const added = await newWindow;
+  await expect.poll(() => windowCount(app)).toBe(2);
+
+  await added.locator('.fa-remove').click();
+  await expect.poll(() => windowCount(app)).toBe(1);
+  expect(fs.existsSync(path.join(postsDir, 'post_1.txt'))).toBe(false);
+  expect(fs.existsSync(path.join(postsDir, '.trash'))).toBe(false);
 });
 
 test.describe('状態の保存', () => {
@@ -175,7 +209,7 @@ const sizes = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) =>
   BrowserWindow.getAllWindows().map((w) => w.getSize()).toSorted((a, b) => a[0] - b[0]));
 
 test.describe('付箋フォルダの変更', () => {
-  test('変更したフォルダが次回起動時に引き継がれ、trash も作られること', async ({launch}, testInfo) => {
+  test('変更したフォルダが次回起動時に引き継がれること', async ({launch}, testInfo) => {
     const otherDir = testInfo.outputPath('other');
     fs.mkdirSync(otherDir);
     fs.writeFileSync(path.join(otherDir, 'post_0.txt'), 'other');
@@ -190,7 +224,6 @@ test.describe('付箋フォルダの変更', () => {
     }, otherDir);
     const changed = await first.waitForEvent('window');
     await expect(changed.locator('#editor')).toHaveValue('other');
-    expect(fs.existsSync(path.join(otherDir, 'trash'))).toBe(true);
     await first.close();
 
     const second = await launch();

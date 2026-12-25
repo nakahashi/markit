@@ -35,7 +35,7 @@ export default class PostManager {
     this.folder = status.folder;
     this.#maxPosts = status.maxPosts;
     this.#all = all;
-    ensureTrash(this.folder);
+    ensureFolder(this.folder);
 
     const files = openAll(this);
 
@@ -55,7 +55,7 @@ export default class PostManager {
 
     this.folder = folder;
     this.#all = {};
-    ensureTrash(this.folder);
+    ensureFolder(this.folder);
 
     openAll(this);
     this.onWaitingChange();
@@ -248,9 +248,9 @@ export default class PostManager {
 
   remove(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
-    const fullpath = instance.path;
-    const trashedFilename = `${path.dirname(fullpath)}/trash/${path.basename(fullpath)}`;
-    fs.renameSync(fullpath, trashedFilename);
+    // 追記してから消す。途中で失敗しても内容が失われないようにするため
+    trash(instance.path, instance.draft ?? readPost(instance.path) ?? '');
+    fs.rmSync(instance.path, {force: true});
     window.close();
   }
 }
@@ -328,9 +328,26 @@ function isOpen(fullPath: string): boolean {
   return windows.some((window) => instances.get(window)?.path === fullPath);
 }
 
-// 付箋フォルダと trash がなければ作る
-function ensureTrash(folder: string) {
-  fs.mkdirSync(path.join(folder, 'trash'), {recursive: true});
+// 付箋フォルダがなければ作る
+function ensureFolder(folder: string) {
+  fs.mkdirSync(folder, {recursive: true});
+}
+
+// 削除した付箋の内容を、付箋フォルダの .trash に見出しを付けて追記する。空の付箋は記録しない
+function trash(fullPath: string, content: string) {
+  if (content === '') {
+    return;
+  }
+  const body = content.endsWith('\n') ? content : `${content}\n`;
+  const header = `===== ${path.basename(fullPath)} (${formatDate(new Date())}) =====\n`;
+  fs.appendFileSync(path.join(path.dirname(fullPath), '.trash'), `${header}${body}\n`);
+}
+
+// 2026-12-26 10:30:00 の形にする（ローカル時刻）
+function formatDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 // 付箋ファイルの中身を読む。読めなかったときは null（空ファイルの '' と区別するため）

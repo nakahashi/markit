@@ -116,7 +116,7 @@ function updateMenu() {
 
 ipcMain.on('remove-post', (e) => postManager.remove(e.sender));
 
-// 付箋フォルダ直下に増えたファイルを付箋として開く（trash 配下は対象外）
+// 付箋フォルダ直下に増えたファイルを付箋として開く（サブフォルダ配下は対象外）
 // 書き込み途中の中身で判定しないよう、書き込みが落ち着いてから 'add' を受け取る
 function watchFolder() {
   watcher = watch(postManager.folder, {
