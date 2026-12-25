@@ -98,6 +98,8 @@ class Post extends React.Component<PostProps, PostViewState> {
     }
 
     this.setState(this.createStateByDiff({ content: textarea.value }));
+    // 保存はフォーカスを外したときだが、外さずに終了しても失わないようメインプロセスに渡しておく
+    markit.saveDraft(textarea.value);
   }
 
   handlePlus = () => {

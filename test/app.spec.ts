@@ -290,3 +290,29 @@ test('編集メニューに取り消しとやり直しがあること', async ({
       .map((item) => item.role) ?? []);
   expect(roles).toEqual(expect.arrayContaining(['undo', 'redo']));
 });
+
+test('フォーカスを外さずに終了しても、編集した内容が保存されること', async ({launch, postsDir}) => {
+  const app = await launch();
+  const post = await app.firstWindow();
+  const editor = post.locator('#editor');
+  await expect(editor).toHaveValue('hello');
+  await editor.fill('edited before quit');
+  await app.close();
+
+  expect(fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8')).toBe('edited before quit');
+});
+
+test('フォーカスを外さずに付箋フォルダを変更しても、編集した内容が保存されること', async ({app, post, postsDir}, testInfo) => {
+  const otherDir = testInfo.outputPath('other');
+  fs.mkdirSync(otherDir);
+  await post.locator('#editor').fill('edited before change');
+
+  await app.evaluate(({dialog, Menu}, dir) => {
+    dialog.showOpenDialog = () => Promise.resolve({canceled: false, filePaths: [dir]});
+    Menu.getApplicationMenu()?.items[0].submenu?.items
+      .find((item) => item.label === '付箋フォルダ指定...')?.click();
+  }, otherDir);
+
+  await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8'))
+    .toBe('edited before change');
+});

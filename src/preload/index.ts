@@ -6,6 +6,7 @@ import type {PostInit} from '../shared/types';
 const api = {
   init: (): Promise<PostInit> => ipcRenderer.invoke('post:init'),
   save: (content: string) => ipcRenderer.send('post:save', content),
+  saveDraft: (content: string) => ipcRenderer.send('post:draft', content),
   setAutoResize: (autoResize: boolean) => ipcRenderer.send('post:set-auto-resize', autoResize),
   growHeight: (delta: number) => ipcRenderer.send('post:grow-height', delta),
   show: () => ipcRenderer.send('post:show'),

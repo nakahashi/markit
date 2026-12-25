@@ -7,6 +7,8 @@ import type {AppStatus, PostInit, PostState} from '../shared/types';
 // 開いている付箋1枚ぶんの情報
 interface Instance extends PostState {
   path: string;
+  // 入力したがまだ保存していない内容（フォーカスを外したときに保存する）
+  draft?: string;
 }
 
 const newInstance = (): Instance => ({path: '', bounds: {}, autoResize: false});
@@ -47,6 +49,8 @@ export default class PostManager {
 
   changeFolder(folder: string) {
     this._waiting = [];
+    // メニューを操作してもフォーカスは外れないことがあるので、閉じる前に保存しておく
+    _saveDrafts();
     _closeAll();
 
     this.folder = folder;
@@ -60,6 +64,8 @@ export default class PostManager {
   stop(): AppStatus {
     // 終了時にウィンドウが閉じても、表示待ちの付箋を開かないようにする
     this._stopped = true;
+    // フォーカスを外さずに終了したときの編集を失わないよう、未保存の内容を書き込む
+    _saveDrafts();
 
     const posts: Record<string, PostState> = {};
     for (const file in this.all) {
@@ -155,6 +161,8 @@ export default class PostManager {
       const content = _readPost(fullPath);
       // 読めなかったとき（保存の途中で一瞬消えたときなど）は、表示を消さないよう送らない
       if (content !== null && !window.isDestroyed()) {
+        // 画面の内容がファイルの内容で置き換わるので、未保存の内容は捨てる
+        delete instance.draft;
         window.webContents.send('post:content-changed', content);
       }
     });
@@ -208,10 +216,13 @@ export default class PostManager {
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
     ipcMain.on('post:save', (e, content: string) => {
-      const fullPath = _resolve(e.sender).instance.path;
-      if (_readPost(fullPath) !== content) {
-        fs.writeFileSync(fullPath, content);
-      }
+      const {instance} = _resolve(e.sender);
+      delete instance.draft;
+      _savePost(instance.path, content);
+    });
+    // 入力のたびに届く。ファイルには書かず、終了時などに保存するため覚えておくだけ
+    ipcMain.on('post:draft', (e, content: string) => {
+      _resolve(e.sender).instance.draft = content;
     });
     ipcMain.on('post:set-auto-resize', (e, autoResize: boolean) => {
       _resolve(e.sender).instance.autoResize = autoResize;
@@ -317,6 +328,26 @@ function _readPost(fullPath: string): string | null {
     return fs.readFileSync(fullPath, 'utf8');
   } catch {
     return null;
+  }
+}
+
+// 中身が変わったときだけ書き込む（更新日時を変えないため）。
+// ファイルがなくなっていたら（外で削除・移動されたなど）作り直さない
+function _savePost(fullPath: string, content: string) {
+  const current = _readPost(fullPath);
+  if (current !== null && current !== content) {
+    fs.writeFileSync(fullPath, content);
+  }
+}
+
+// 開いている付箋の未保存の内容をファイルに書き込む
+function _saveDrafts() {
+  for (const window of _windows) {
+    const instance = _instances.get(window);
+    if (instance?.draft !== undefined) {
+      _savePost(instance.path, instance.draft);
+      delete instance.draft;
+    }
   }
 }
 
