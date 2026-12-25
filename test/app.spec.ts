@@ -282,3 +282,11 @@ test('上限の既定値は 30 で、状態ファイルに保存されること'
   const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
   expect(status.maxPosts).toBe(30);
 });
+
+test('編集メニューに取り消しとやり直しがあること', async ({app}) => {
+  await app.firstWindow();
+  const roles = await app.evaluate(({Menu}) =>
+    Menu.getApplicationMenu()?.items.find((item) => item.label === '編集')?.submenu?.items
+      .map((item) => item.role) ?? []);
+  expect(roles).toEqual(expect.arrayContaining(['undo', 'redo']));
+});

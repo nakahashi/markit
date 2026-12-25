@@ -163,6 +163,17 @@ function _createMenu() {
       label: "編集",
       submenu: [
         {
+          label: "取り消す",
+          accelerator: "CmdOrCtrl+Z",
+          role: "undo"
+        },
+        {
+          label: "やり直す",
+          accelerator: "Shift+CmdOrCtrl+Z",
+          role: "redo"
+        },
+        { type: "separator" },
+        {
           label: "コピー",
           accelerator: "CmdOrCtrl+C",
           role: "copy"
