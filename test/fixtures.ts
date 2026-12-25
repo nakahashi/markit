@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 // 既定の付箋フォルダは out/main から見た ../../posts なので、
 // ビルド結果を一時ディレクトリへコピーして本物の posts や status.json に触れずに起動する。
 interface Fixtures {
-  initialPosts: Record<string, string>;
+  initialPosts: Record<string, string | Uint8Array>;
   appDir: string;
   postsDir: string;
   // 同じ posts / userData でアプリを起動する（再起動のテスト用）
@@ -17,7 +17,7 @@ interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
-  // テスト開始時に置いておく付箋ファイル { ファイル名: 内容 }
+  // テスト開始時に置いておく付箋ファイル { ファイル名: 内容（文字列は UTF-8 で書く） }
   initialPosts: [{'post_000.txt': 'hello'}, {option: true}],
 
   appDir: async ({initialPosts}, use, testInfo) => {

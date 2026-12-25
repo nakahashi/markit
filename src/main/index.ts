@@ -3,7 +3,7 @@ import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
 
-import PostManager from './post-manager';
+import PostManager, {isPostFile} from './post-manager';
 import type {AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
@@ -73,9 +73,18 @@ ipcMain.on('add-post', () => _postManager.add());
 ipcMain.on('remove-post', (e) => _postManager.remove(e.sender));
 
 // 付箋フォルダ直下に増えたファイルを付箋として開く（trash 配下は対象外）
+// 書き込み途中の中身で判定しないよう、書き込みが落ち着いてから 'add' を受け取る
 function _watchFolder() {
-  _watcher = watch(_postManager.folder, {ignoreInitial: true, depth: 0});
-  _watcher.on('add', (fullPath) => _postManager.open(fullPath));
+  _watcher = watch(_postManager.folder, {
+    ignoreInitial: true,
+    depth: 0,
+    awaitWriteFinish: {stabilityThreshold: 300, pollInterval: 100}
+  });
+  _watcher.on('add', (fullPath) => {
+    if (isPostFile(fullPath)) {
+      _postManager.open(fullPath);
+    }
+  });
 }
 
 async function _selectFolder() {

@@ -19,6 +19,40 @@ test.describe('付箋が無いとき', () => {
   });
 });
 
+test.describe('付箋になるファイルの判定', () => {
+  test.use({initialPosts: {
+    'snippet.rb': 'puts 1',
+    'query.sql': 'select 1;',
+    'Makefile': 'all:',
+    'empty.txt': '',
+    '.DS_Store': 'hidden',
+    'binary.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x00]),
+    'sjis.txt': Buffer.from([0x82, 0xa0]),
+    'large.txt': 'a'.repeat(1024 * 1024 + 1)
+  }});
+
+  test('起動時はテキストファイルだけが付箋になること', async ({app}) => {
+    await app.firstWindow();
+    await expect.poll(() => windowCount(app)).toBe(4);
+    // 遅れて開くものがないこと
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await windowCount(app)).toBe(4);
+  });
+
+  test('起動中に追加されたファイルもテキストだけが付箋になること', async ({app, postsDir}) => {
+    await app.firstWindow();
+    await expect.poll(() => windowCount(app)).toBe(4);
+
+    fs.writeFileSync(path.join(postsDir, '.hidden'), 'x');
+    fs.writeFileSync(path.join(postsDir, 'image.bin'), Buffer.from([0x00, 0x01, 0x02]));
+    fs.writeFileSync(path.join(postsDir, 'note.md'), '# memo');
+
+    await expect.poll(() => windowCount(app)).toBe(5);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(await windowCount(app)).toBe(5);
+  });
+});
+
 test('編集してフォーカスを外すとファイルに保存されること', async ({post, postsDir}) => {
   const editor = post.locator('#editor');
   await editor.fill('edited text');
@@ -41,6 +75,9 @@ test('+ボタンで新しい付箋が追加されること', async ({app, post, 
 
   expect(fs.existsSync(path.join(postsDir, 'post_001.txt'))).toBe(true);
   await expect.poll(() => windowCount(app)).toBe(2);
+  // フォルダ監視の 'add' が遅れて届いても二重に開かないこと
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  expect(await windowCount(app)).toBe(2);
 });
 
 test('×ボタンで付箋がtrashへ移動して閉じること', async ({app, post, postsDir}) => {

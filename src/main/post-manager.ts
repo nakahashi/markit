@@ -61,6 +61,11 @@ export default class PostManager {
   }
 
   open(fullPath: string) {
+    // 自分で作った付箋は add() で開くので、あとから届くフォルダ監視の 'add' では開き直さない
+    if (_isOpen(fullPath)) {
+      return;
+    }
+
     let width = 200, height = 200;
     const file = path.basename(fullPath);
     let instance = this.all[file];
@@ -134,6 +139,8 @@ export default class PostManager {
   add() {
     const fullPath = _getNewFullPath(this.folder);
     fs.writeFileSync(fullPath, '');
+    // 空ファイルなので判定や書き込み完了を待たずにすぐ開く
+    this.open(fullPath);
   }
 
   // 付箋の画面(webContents)からのIPCを受け付ける
@@ -175,12 +182,50 @@ function _resolve(sender: WebContents) {
   return {window, instance};
 }
 
-// フォルダ直下のファイルを全部付箋として開き、開いたファイル名を返す
+// 付箋にするファイルの最大サイズ（これより大きいテキストは付箋として扱いにくいので除外）
+const MAX_POST_SIZE = 1024 * 1024;
+
+const _utf8 = new TextDecoder('utf-8', {fatal: true});
+
+// 付箋にできるファイルか。隠しファイル・大きすぎるファイル・UTF-8 のテキストでないものは除外する
+export function isPostFile(fullPath: string): boolean {
+  if (path.basename(fullPath).startsWith('.')) {
+    return false;
+  }
+
+  try {
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile() || stat.size > MAX_POST_SIZE) {
+      return false;
+    }
+    // 空ファイル（新規作成した付箋）はテキストとして扱う
+    if (stat.size === 0) {
+      return true;
+    }
+
+    const bytes = fs.readFileSync(fullPath);
+    // NUL を含むものはバイナリとみなす（UTF-16 のテキストもここで外れる）
+    if (bytes.includes(0)) {
+      return false;
+    }
+    _utf8.decode(bytes);
+    return true;
+  } catch {
+    // 読めない、または UTF-8 として不正
+    return false;
+  }
+}
+
+// フォルダ直下の付箋にできるファイルを全部開き、開いたファイル名を返す
 function _openAll(post: PostManager): string[] {
   const files = fs.readdirSync(post.folder)
-    .filter((file) => fs.statSync(path.join(post.folder, file)).isFile());
+    .filter((file) => isPostFile(path.join(post.folder, file)));
   files.forEach((file) => post.open(path.join(post.folder, file)));
   return files;
+}
+
+function _isOpen(fullPath: string): boolean {
+  return _windows.some((window) => _instances.get(window)?.path === fullPath);
 }
 
 // 付箋フォルダと trash がなければ作る
