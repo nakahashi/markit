@@ -9,6 +9,8 @@ export interface PostState {
 // status.json の中身
 export interface AppStatus {
   folder: string;
+  // 同時に表示する付箋の上限
+  maxPosts: number;
   posts: Record<string, PostState>;
 }
 

@@ -15,10 +15,13 @@ if (_isDev) {
 }
 
 const STATUS_FILE = path.join(app.getPath('userData'), './status.json');
+const DEFAULT_MAX_POSTS = 30;
 
 const _postManager = new PostManager();
 _postManager.registerIpc(ipcMain);
 let _watcher: FSWatcher | null = null;
+// ガベージコレクションで消えないよう参照を持っておく
+let _tray: Tray | null = null;
 
 app.on('ready', () => {
   let saved: Partial<AppStatus>;
@@ -31,16 +34,18 @@ app.on('ready', () => {
 
   const status: AppStatus = {
     posts: saved.posts ?? {},
-    folder: _isDirectory(saved.folder) ? saved.folder : _defaultFolder()
+    folder: _isDirectory(saved.folder) ? saved.folder : _defaultFolder(),
+    maxPosts: _isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS
   };
 
+  _postManager.onWaitingChange = _updateMenu;
   _postManager.start(status);
 
-  if (process.platform === 'darwin') {
-    _createMenu();
-  } else {
-    _createTrayMenu();
+  if (process.platform !== 'darwin') {
+    _tray = new Tray(path.join(__dirname, '../../icons/tag-32.png'));
+    _tray.setToolTip(app.name);
   }
+  _updateMenu();
 
   _watchFolder();
 });
@@ -68,7 +73,44 @@ function _isDirectory(folder: unknown): folder is string {
   }
 }
 
-ipcMain.on('add-post', () => _postManager.add());
+function _isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+ipcMain.on('add-post', () => _addPost());
+
+// 新しい付箋を作る。表示の上限に達していて作れないときは、その旨をダイアログで伝える
+function _addPost() {
+  if (_postManager.add()) {
+    return;
+  }
+  void dialog.showMessageBox({
+    type: 'info',
+    message: `表示できる付箋は ${_postManager.maxPosts} 枚までです。`,
+    detail: '不要な付箋を削除すると、新しい付箋を作れます。'
+  });
+}
+
+// 表示待ちの付箋があるときだけ、その枚数をメニューに出す（押しても何もしない）
+function _waitingMenuItems(): MenuItemConstructorOptions[] {
+  const count = _postManager.waitingCount;
+  if (count === 0) {
+    return [];
+  }
+  return [
+    { label: `表示待ちの付箋: ${count} 枚`, enabled: false },
+    { type: 'separator' }
+  ];
+}
+
+// メニュー（macOS）またはトレイメニューを作り直す
+function _updateMenu() {
+  if (process.platform === 'darwin') {
+    _createMenu();
+  } else {
+    _createTrayMenu();
+  }
+}
 
 ipcMain.on('remove-post', (e) => _postManager.remove(e.sender));
 
@@ -105,6 +147,7 @@ function _createMenu() {
     {
       label: app.name,
       submenu: [
+        ..._waitingMenuItems(),
         { label: '付箋フォルダ指定...', click: () => void _selectFolder() },
         { label: '付箋フォルダを開く', click: () => void shell.openPath(_postManager.folder) },
         { label: '終了', accelerator: 'Cmd+Q', click: () => app.quit() }
@@ -113,7 +156,7 @@ function _createMenu() {
     {
       label: 'ファイル',
       submenu: [
-        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => _postManager.add() }
+        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => _addPost() }
       ]
     },
     {
@@ -149,14 +192,12 @@ function _createMenu() {
 
 function _createTrayMenu() {
   const menuTemplate: MenuItemConstructorOptions[] = [
-    { label: '新しい付箋', click: () => _postManager.add() },
+    ..._waitingMenuItems(),
+    { label: '新しい付箋', click: () => _addPost() },
     { label: '付箋フォルダ指定...', click: () => void _selectFolder() },
     { label: '付箋フォルダを開く', click: () => void shell.openPath(_postManager.folder) },
     { label: '終了', click: () => app.quit() }
   ];
 
-  const menu = Menu.buildFromTemplate(menuTemplate);
-  const trayIcon = new Tray(path.join(__dirname, '../../icons/tag-32.png'));
-  trayIcon.setContextMenu(menu);
-  trayIcon.setToolTip(app.name);
+  _tray?.setContextMenu(Menu.buildFromTemplate(menuTemplate));
 }

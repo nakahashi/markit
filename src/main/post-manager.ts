@@ -16,7 +16,13 @@ const _instances = new WeakMap<BrowserWindow, Instance>();
 
 export default class PostManager {
   folder = '';
+  // 表示待ちの付箋の数が変わったときに呼ばれる
+  onWaitingChange: () => void = () => {};
   private all: Record<string, Instance> = {};
+  private _maxPosts = 0;
+  // 上限を超えたため開いていない付箋ファイル（フルパス、名前順）
+  private _waiting: string[] = [];
+  private _stopped = false;
 
   start(status: AppStatus) {
     const all: Record<string, Instance> = {};
@@ -25,20 +31,22 @@ export default class PostManager {
     }
 
     this.folder = status.folder;
+    this._maxPosts = status.maxPosts;
     this.all = all;
     _ensureTrash(this.folder);
 
-    const opened = _openAll(this);
+    const files = _openAll(this);
 
-    // もう存在しない付箋の状態は捨てる
+    // もう存在しない付箋の状態は捨てる（表示待ちのものは残す）
     for (const file in this.all) {
-      if (!opened.includes(file)) {
+      if (!files.includes(file)) {
         delete this.all[file];
       }
     }
   }
 
   changeFolder(folder: string) {
+    this._waiting = [];
     _closeAll();
 
     this.folder = folder;
@@ -46,9 +54,13 @@ export default class PostManager {
     _ensureTrash(this.folder);
 
     _openAll(this);
+    this.onWaitingChange();
   }
 
   stop(): AppStatus {
+    // 終了時にウィンドウが閉じても、表示待ちの付箋を開かないようにする
+    this._stopped = true;
+
     const posts: Record<string, PostState> = {};
     for (const file in this.all) {
       posts[file] = {
@@ -57,12 +69,33 @@ export default class PostManager {
       };
     }
 
-    return {folder: this.folder, posts};
+    return {folder: this.folder, maxPosts: this._maxPosts, posts};
   }
 
+  // 表示している付箋が上限に達しているか
+  get isFull(): boolean {
+    return _windows.length >= this._maxPosts;
+  }
+
+  get maxPosts(): number {
+    return this._maxPosts;
+  }
+
+  // 上限を超えたため表示を待っている付箋の数
+  get waitingCount(): number {
+    return this._waiting.length;
+  }
+
+  // 付箋として開く。上限に達しているときは表示待ちにし、空きが出たら開く
   open(fullPath: string) {
     // 自分で作った付箋は add() で開くので、あとから届くフォルダ監視の 'add' では開き直さない
-    if (_isOpen(fullPath)) {
+    if (_isOpen(fullPath) || this._waiting.includes(fullPath)) {
+      return;
+    }
+    if (this.isFull) {
+      this._waiting.push(fullPath);
+      this._waiting.sort();
+      this.onWaitingChange();
       return;
     }
 
@@ -133,14 +166,34 @@ export default class PostManager {
     window.on('closed', () => {
       void fileWatcher.close();
       _windows = _windows.filter((win) => win !== window);
+      this._openWaiting();
     });
   }
 
-  add() {
+  // 新しい付箋を作って開く。上限に達しているときは作らずに false を返す
+  add(): boolean {
+    if (this.isFull) {
+      return false;
+    }
     const fullPath = _getNewFullPath(this.folder);
     fs.writeFileSync(fullPath, '');
     // 空ファイルなので判定や書き込み完了を待たずにすぐ開く
     this.open(fullPath);
+    return true;
+  }
+
+  // 空きがあれば、表示待ちの付箋を名前順に開く。待っている間に消えたものは飛ばす
+  private _openWaiting() {
+    if (this._stopped || this._waiting.length === 0) {
+      return;
+    }
+    while (!this.isFull && this._waiting.length > 0) {
+      const fullPath = this._waiting.shift()!;
+      if (path.dirname(fullPath) === this.folder && isPostFile(fullPath)) {
+        this.open(fullPath);
+      }
+    }
+    this.onWaitingChange();
   }
 
   // 付箋の画面(webContents)からのIPCを受け付ける
@@ -216,10 +269,11 @@ export function isPostFile(fullPath: string): boolean {
   }
 }
 
-// フォルダ直下の付箋にできるファイルを全部開き、開いたファイル名を返す
+// フォルダ直下の付箋にできるファイルを名前順に開き（上限を超えた分は表示待ち）、そのファイル名を返す
 function _openAll(post: PostManager): string[] {
   const files = fs.readdirSync(post.folder)
-    .filter((file) => isPostFile(path.join(post.folder, file)));
+    .filter((file) => isPostFile(path.join(post.folder, file)))
+    .toSorted();
   files.forEach((file) => post.open(path.join(post.folder, file)));
   return files;
 }
@@ -242,8 +296,11 @@ function _readPost(fullPath: string): string {
 }
 
 function _closeAll() {
-  // close() は非同期で、_windows からの除去は 'closed' イベントで行われる
-  [..._windows].forEach((window) => window.close());
+  // close() は非同期で 'closed' イベントは後から届くので、先に一覧から外しておく。
+  // そうしないと、続けて開く新しいフォルダの付箋が上限の判定で表示待ちになってしまう
+  const windows = _windows;
+  _windows = [];
+  windows.forEach((window) => window.close());
 }
 
 function _getNewFullPath(folder: string): string {

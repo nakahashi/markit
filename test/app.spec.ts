@@ -152,3 +152,73 @@ test.describe('付箋フォルダの変更', () => {
     await app.close();
   });
 });
+
+test.describe('表示の上限', () => {
+  test.use({initialPosts: {'post_000.txt': 'a', 'post_001.txt': 'b', 'post_002.txt': 'c'}});
+
+  // status.json の maxPosts で上限を 2 にして起動する
+  const launchWithMax = async (launch: () => Promise<ElectronApplication>, userData: string) => {
+    fs.mkdirSync(userData, {recursive: true});
+    fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({maxPosts: 2, posts: {}}));
+    return launch();
+  };
+
+  const waitingLabel = (app: ElectronApplication) => app.evaluate(({Menu}) =>
+    Menu.getApplicationMenu()?.items[0].submenu?.items
+      .find((item) => item.label.startsWith('表示待ち'))?.label ?? null);
+
+  test('上限を超えた付箋は表示待ちになり、空きが出たら開くこと', async ({launch, postsDir}, testInfo) => {
+    const app = await launchWithMax(launch, testInfo.outputPath('user-data'));
+    await app.firstWindow();
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await expect.poll(() => waitingLabel(app)).toBe('表示待ちの付箋: 1 枚');
+
+    // 起動中に追加したファイルも表示待ちになる
+    fs.writeFileSync(path.join(postsDir, 'post_003.txt'), 'd');
+    await expect.poll(() => waitingLabel(app)).toBe('表示待ちの付箋: 2 枚');
+    expect(await windowCount(app)).toBe(2);
+
+    // 1 枚消すと、名前順で次の付箋が開く
+    fs.unlinkSync(path.join(postsDir, 'post_000.txt'));
+    await expect.poll(() => waitingLabel(app)).toBe('表示待ちの付箋: 1 枚');
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await app.close();
+
+    // 上限は次回のために保存される
+    const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+    expect(status.maxPosts).toBe(2);
+  });
+
+  test('上限に達しているときは新しい付箋を作らず、ダイアログで知らせること', async ({launch, postsDir}, testInfo) => {
+    const app = await launchWithMax(launch, testInfo.outputPath('user-data'));
+    const post = await app.firstWindow();
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await app.evaluate(({dialog}) => {
+      const messages: string[] = [];
+      Object.assign(globalThis, {messages});
+      // 親ウィンドウなしで呼んでいるので、最初の引数がオプション
+      Object.assign(dialog, {showMessageBox: (options: Electron.MessageBoxOptions) => {
+        messages.push(options.message);
+        return Promise.resolve({response: 0, checkboxChecked: false});
+      }});
+    });
+
+    await post.locator('.fa-plus').click();
+
+    await expect.poll(() => app.evaluate(() =>
+      (globalThis as unknown as {messages: string[]}).messages)).toEqual(['表示できる付箋は 2 枚までです。']);
+    expect(fs.existsSync(path.join(postsDir, 'post_003.txt'))).toBe(false);
+    expect(await windowCount(app)).toBe(2);
+    await app.close();
+  });
+});
+
+test('上限の既定値は 30 で、状態ファイルに保存されること', async ({launch}, testInfo) => {
+  const app = await launch();
+  await app.firstWindow();
+  await expect.poll(() => windowCount(app)).toBe(1);
+  await app.close();
+
+  const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+  expect(status.maxPosts).toBe(30);
+});
