@@ -152,8 +152,10 @@ export default class PostManager {
     // 付箋ファイルの変更を画面へ反映し、削除されたら付箋を閉じる
     const fileWatcher = watch(fullPath);
     fileWatcher.on('change', () => {
-      if (!window.isDestroyed()) {
-        window.webContents.send('post:content-changed', _readPost(fullPath));
+      const content = _readPost(fullPath);
+      // 読めなかったとき（保存の途中で一瞬消えたときなど）は、表示を消さないよう送らない
+      if (content !== null && !window.isDestroyed()) {
+        window.webContents.send('post:content-changed', content);
       }
     });
     fileWatcher.on('unlink', () => {
@@ -201,7 +203,8 @@ export default class PostManager {
   registerIpc(ipcMain: IpcMain) {
     ipcMain.handle('post:init', (e): PostInit => {
       const {instance} = _resolve(e.sender);
-      return {content: _readPost(instance.path), autoResize: instance.autoResize};
+      // 読めなかったときは空の付箋として表示する
+      return {content: _readPost(instance.path) ?? '', autoResize: instance.autoResize};
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
     ipcMain.on('post:save', (e, content: string) => {
@@ -308,11 +311,12 @@ function _ensureTrash(folder: string) {
   fs.mkdirSync(path.join(folder, 'trash'), {recursive: true});
 }
 
-function _readPost(fullPath: string): string {
+// 付箋ファイルの中身を読む。読めなかったときは null（空ファイルの '' と区別するため）
+function _readPost(fullPath: string): string | null {
   try {
     return fs.readFileSync(fullPath, 'utf8');
   } catch {
-    return '';
+    return null;
   }
 }
 

@@ -68,6 +68,20 @@ test('ファイルを外から書き換えると画面に反映されること',
   await expect(post.locator('#editor')).toHaveValue('external change');
 });
 
+test('ファイルを外から空にすると画面も空になり、フォーカスを外しても元に戻らないこと', async ({post, postsDir}) => {
+  const fullPath = path.join(postsDir, 'post_0.txt');
+  const editor = post.locator('#editor');
+  await expect(editor).toHaveValue('hello');
+
+  fs.writeFileSync(fullPath, '');
+  await expect(editor).toHaveValue('');
+
+  await editor.focus();
+  await editor.blur();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(fs.readFileSync(fullPath, 'utf8')).toBe('');
+});
+
 test('+ボタンで新しい付箋が追加されること', async ({app, post, postsDir}) => {
   const newWindow = app.waitForEvent('window');
   await post.locator('.fa-plus').click();

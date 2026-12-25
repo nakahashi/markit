@@ -53,9 +53,10 @@ class Post extends React.Component<PostProps, PostViewState> {
   }
 
   handleFileUpdate = (content: string) => {
-    if (content) {
-      this.setState(this.createStateByDiff({ content }));
-    }
+    // 空文字も「外で中身を全部消した」変更なので、そのまま表示に反映する。
+    // 以前はここで空文字を捨てていたため、表示に前の内容が残り、フォーカスを外すとそれで上書きしていた。
+    // ファイルを読めなかったときはメインプロセスが送ってこないので、ここで空文字を特別扱いする必要はない
+    this.setState(this.createStateByDiff({ content }));
   }
 
   handleResize = () => {
