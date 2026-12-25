@@ -16,6 +16,7 @@ html, body {
 $color-button-font: #A5A5A5;
 $color-hover-button-font: #000;
 $color-editor-font: #000;
+$color-file-name: #A09E68;
 
 // おおおお。色考えるの面倒くさいぜ。。
 // でもさすがにMSそのままだとまずい？
@@ -66,6 +67,20 @@ $color-yellow-editor: #FDFCC1;
   &:hover {
     color: $color-hover-button-font;
   }
+}
+
+.file-name {
+  // ボタンの間の残りの幅を使い、収まらないときは後ろを ... で省略する
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 13px;
+  line-height: 15px;
+  color: $color-file-name;
 }
 
 .remove-icon {

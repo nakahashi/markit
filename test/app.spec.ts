@@ -53,6 +53,32 @@ test.describe('付箋になるファイルの判定', () => {
   });
 });
 
+test('markit 付箋のヘッダーにはファイル名を表示しないこと', async ({post}) => {
+  await expect(post.locator('.file-name')).toHaveText('');
+});
+
+test.describe('外から置いたファイルの付箋', () => {
+  test.use({initialPosts: {'memo.md': 'memo'}});
+
+  test('ヘッダーにファイル名を表示すること', async ({post}) => {
+    await expect(post.locator('.file-name')).toHaveText('memo.md');
+  });
+});
+
+test.describe('ファイル名が長いとき', () => {
+  test.use({initialPosts: {[`${'long-file-name-'.repeat(5)}.txt`]: 'long'}});
+
+  test('ヘッダーに収まらない分を ... で省略すること', async ({post}) => {
+    const fileName = post.locator('.file-name');
+    await expect(fileName).toHaveCSS('text-overflow', 'ellipsis');
+    const {scrollWidth, clientWidth} = await fileName.evaluate((el) =>
+      ({scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}));
+    expect(scrollWidth).toBeGreaterThan(clientWidth);
+    // ボタンを押し出さずにヘッダーの中に収まっていること
+    await expect(post.locator('.fa-remove')).toBeInViewport({ratio: 1});
+  });
+});
+
 test('編集してフォーカスを外すとファイルに保存されること', async ({post, postsDir}) => {
   const editor = post.locator('#editor');
   await editor.fill('edited text');

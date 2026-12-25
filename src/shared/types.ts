@@ -18,4 +18,6 @@ export interface AppStatus {
 export interface PostInit {
   content: string;
   autoResize: boolean;
+  // ヘッダーに表示するファイル名。markit 付箋では表示しないので null
+  fileName: string | null;
 }

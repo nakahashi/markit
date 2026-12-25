@@ -12,6 +12,7 @@ interface PostProps {}
 interface PostViewState {
   content: string;
   autoResize: boolean;
+  fileName: string | null;
 }
 
 const TEXTAREA_STYLE = {
@@ -25,6 +26,7 @@ class Post extends React.Component<PostProps, PostViewState> {
   state: PostViewState = {
     content: '',
     autoResize: false,
+    fileName: null,
   };
 
   createStateByDiff(diff: Partial<PostViewState>): PostViewState {
@@ -37,8 +39,8 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
-    const {content, autoResize} = await markit.init();
-    this.setState(content ? { content, autoResize } : { autoResize });
+    const {content, autoResize, fileName} = await markit.init();
+    this.setState(content ? { content, autoResize, fileName } : { autoResize, fileName });
     markit.onContentChanged(this.handleFileUpdate);
 
     window.addEventListener('resize', this.handleResize);
@@ -119,6 +121,9 @@ class Post extends React.Component<PostProps, PostViewState> {
           <span className="fa fa-plus header-button dragholl"
             onClick={this.handlePlus}
           />
+          <span className="file-name" title={this.state.fileName ?? undefined}>
+            {this.state.fileName}
+          </span>
           <span className="fa fa-remove remove-icon header-button dragholl"
             onClick={this.handleRemove}
           />

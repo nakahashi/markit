@@ -223,7 +223,12 @@ export default class PostManager {
     ipcMain.handle('post:init', (e): PostInit => {
       const {instance} = resolve(e.sender);
       // 読めなかったときは空の付箋として表示する
-      return {content: readPost(instance.path) ?? '', autoResize: instance.autoResize};
+      const file = path.basename(instance.path);
+      return {
+        content: readPost(instance.path) ?? '',
+        autoResize: instance.autoResize,
+        fileName: isMarkitPost(file) ? null : file
+      };
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
     ipcMain.on('post:save', (e, content: string) => {
@@ -385,6 +390,12 @@ function closeAll() {
   const closing = windows;
   windows = [];
   closing.forEach((window) => window.close());
+}
+
+// markit 付箋（アプリで新規に作った付箋）の名前か。以前の版で作った post_000.txt なども含める。
+// 作ったかどうかは記録していないので、外から置いたファイルでもこの名前なら markit 付箋として扱う
+function isMarkitPost(file: string): boolean {
+  return /^post_\d+\.txt$/.test(file);
 }
 
 // post_0.txt, post_1.txt … のうち、空いている最小の番号のファイル名を返す（番号に上限はない）
