@@ -18,7 +18,7 @@ interface Fixtures {
 
 export const test = base.extend<Fixtures>({
   // テスト開始時に置いておく付箋ファイル { ファイル名: 内容（文字列は UTF-8 で書く） }
-  initialPosts: [{'post_000.txt': 'hello'}, {option: true}],
+  initialPosts: [{'post_0.txt': 'hello'}, {option: true}],
 
   appDir: async ({initialPosts}, use, testInfo) => {
     const dir = testInfo.outputPath('app');

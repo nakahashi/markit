@@ -20,7 +20,7 @@ export default class PostManager {
   onWaitingChange: () => void = () => {};
   private all: Record<string, Instance> = {};
   private _maxPosts = 0;
-  // 上限を超えたため開いていない付箋ファイル（フルパス、名前順）
+  // 上限を超えたため開いていない付箋ファイル（フルパス）
   private _waiting: string[] = [];
   private _stopped = false;
 
@@ -94,7 +94,6 @@ export default class PostManager {
     }
     if (this.isFull) {
       this._waiting.push(fullPath);
-      this._waiting.sort();
       this.onWaitingChange();
       return;
     }
@@ -182,11 +181,13 @@ export default class PostManager {
     return true;
   }
 
-  // 空きがあれば、表示待ちの付箋を名前順に開く。待っている間に消えたものは飛ばす
+  // 空きがあれば、表示待ちの付箋を更新日時の新しい順に開く。待っている間に消えたものは飛ばす
   private _openWaiting() {
     if (this._stopped || this._waiting.length === 0) {
       return;
     }
+    // 待っている間に外で書き換えられることもあるので、開く時点の更新日時で並べる
+    this._waiting = _newestFirst(this._waiting);
     while (!this.isFull && this._waiting.length > 0) {
       const fullPath = this._waiting.shift()!;
       if (path.dirname(fullPath) === this.folder && isPostFile(fullPath)) {
@@ -202,8 +203,12 @@ export default class PostManager {
       const {instance} = _resolve(e.sender);
       return {content: _readPost(instance.path), autoResize: instance.autoResize};
     });
+    // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
     ipcMain.on('post:save', (e, content: string) => {
-      fs.writeFileSync(_resolve(e.sender).instance.path, content);
+      const fullPath = _resolve(e.sender).instance.path;
+      if (_readPost(fullPath) !== content) {
+        fs.writeFileSync(fullPath, content);
+      }
     });
     ipcMain.on('post:set-auto-resize', (e, autoResize: boolean) => {
       _resolve(e.sender).instance.autoResize = autoResize;
@@ -269,13 +274,29 @@ export function isPostFile(fullPath: string): boolean {
   }
 }
 
-// フォルダ直下の付箋にできるファイルを名前順に開き（上限を超えた分は表示待ち）、そのファイル名を返す
+// フォルダ直下の付箋にできるファイルを更新日時の新しい順に開き（上限を超えた分は表示待ち）、そのファイル名を返す
 function _openAll(post: PostManager): string[] {
-  const files = fs.readdirSync(post.folder)
-    .filter((file) => isPostFile(path.join(post.folder, file)))
-    .toSorted();
-  files.forEach((file) => post.open(path.join(post.folder, file)));
-  return files;
+  const fullPaths = fs.readdirSync(post.folder)
+    .map((file) => path.join(post.folder, file))
+    .filter((fullPath) => isPostFile(fullPath));
+  const sorted = _newestFirst(fullPaths);
+  sorted.forEach((fullPath) => post.open(fullPath));
+  return sorted.map((fullPath) => path.basename(fullPath));
+}
+
+// 更新日時の新しい順に並べる。日時が同じなら名前順
+function _newestFirst(fullPaths: string[]): string[] {
+  const mtimes = new Map(fullPaths.map((fullPath) => [fullPath, _mtime(fullPath)]));
+  return fullPaths.toSorted((a, b) =>
+    (mtimes.get(b) ?? 0) - (mtimes.get(a) ?? 0) || a.localeCompare(b));
+}
+
+function _mtime(fullPath: string): number {
+  try {
+    return fs.statSync(fullPath).mtimeMs;
+  } catch {
+    return 0;
+  }
 }
 
 function _isOpen(fullPath: string): boolean {
@@ -303,15 +324,14 @@ function _closeAll() {
   windows.forEach((window) => window.close());
 }
 
+// post_0.txt, post_1.txt … のうち、空いている最小の番号のファイル名を返す（番号に上限はない）
 function _getNewFullPath(folder: string): string {
-  const files = fs.readdirSync(folder);
+  const files = new Set(fs.readdirSync(folder));
 
-  for (let i = 0; i < 100; i++) {
-    const candidate = `post_${String(i).padStart(3, '0')}.txt`;
-    if (!files.includes(candidate)) {
+  for (let i = 0; ; i++) {
+    const candidate = `post_${i}.txt`;
+    if (!files.has(candidate)) {
       return path.join(folder, candidate);
     }
   }
-
-  throw new Error('付箋の数が上限(100)に達しました');
 }

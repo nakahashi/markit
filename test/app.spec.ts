@@ -58,12 +58,12 @@ test('編集してフォーカスを外すとファイルに保存されるこ�
   await editor.fill('edited text');
   await editor.blur();
 
-  await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_000.txt'), 'utf8'))
+  await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8'))
     .toBe('edited text');
 });
 
 test('ファイルを外から書き換えると画面に反映されること', async ({post, postsDir}) => {
-  fs.writeFileSync(path.join(postsDir, 'post_000.txt'), 'external change');
+  fs.writeFileSync(path.join(postsDir, 'post_0.txt'), 'external change');
 
   await expect(post.locator('#editor')).toHaveValue('external change');
 });
@@ -73,7 +73,7 @@ test('+ボタンで新しい付箋が追加されること', async ({app, post, 
   await post.locator('.fa-plus').click();
   await newWindow;
 
-  expect(fs.existsSync(path.join(postsDir, 'post_001.txt'))).toBe(true);
+  expect(fs.existsSync(path.join(postsDir, 'post_1.txt'))).toBe(true);
   await expect.poll(() => windowCount(app)).toBe(2);
   // フォルダ監視の 'add' が遅れて届いても二重に開かないこと
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -84,12 +84,12 @@ test('×ボタンで付箋がtrashへ移動して閉じること', async ({app, 
   await post.locator('.fa-remove').click();
 
   await expect.poll(() => windowCount(app)).toBe(0);
-  expect(fs.existsSync(path.join(postsDir, 'post_000.txt'))).toBe(false);
-  expect(fs.existsSync(path.join(postsDir, 'trash', 'post_000.txt'))).toBe(true);
+  expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
+  expect(fs.existsSync(path.join(postsDir, 'trash', 'post_0.txt'))).toBe(true);
 });
 
 test.describe('状態の保存', () => {
-  test.use({initialPosts: {'post_000.txt': 'a', 'post_001.txt': 'b'}});
+  test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b'}});
 
   test('ウィンドウの位置とサイズが次回起動時に復元され、消えた付箋の状態は捨てられること', async ({launch, postsDir}, testInfo) => {
     const bounds = {x: 120, y: 140, width: 260, height: 300};
@@ -103,7 +103,7 @@ test.describe('状態の保存', () => {
     await first.close();
 
     // 終了中に付箋を1枚消しておく
-    fs.unlinkSync(path.join(postsDir, 'post_001.txt'));
+    fs.unlinkSync(path.join(postsDir, 'post_1.txt'));
 
     const second = await launch();
     await second.firstWindow();
@@ -112,7 +112,7 @@ test.describe('状態の保存', () => {
     await second.close();
 
     const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
-    expect(Object.keys(status.posts)).toEqual(['post_000.txt']);
+    expect(Object.keys(status.posts)).toEqual(['post_0.txt']);
   });
 });
 
@@ -120,7 +120,7 @@ test.describe('付箋フォルダの変更', () => {
   test('変更したフォルダが次回起動時に引き継がれ、trash も作られること', async ({launch}, testInfo) => {
     const otherDir = testInfo.outputPath('other');
     fs.mkdirSync(otherDir);
-    fs.writeFileSync(path.join(otherDir, 'post_000.txt'), 'other');
+    fs.writeFileSync(path.join(otherDir, 'post_0.txt'), 'other');
 
     const first = await launch();
     await first.firstWindow();
@@ -153,35 +153,52 @@ test.describe('付箋フォルダの変更', () => {
   });
 });
 
+// status.json の maxPosts で上限を指定して起動する
+const launchWithMax = async (launch: () => Promise<ElectronApplication>, userData: string, maxPosts: number) => {
+  fs.mkdirSync(userData, {recursive: true});
+  fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({maxPosts, posts: {}}));
+  return launch();
+};
+
+const waitingLabel = (app: ElectronApplication) => app.evaluate(({Menu}) =>
+  Menu.getApplicationMenu()?.items[0].submenu?.items
+    .find((item) => item.label.startsWith('表示待ち'))?.label ?? null);
+
+// 開いている付箋の内容（並びは問わないので並べ替えて返す）
+const shownContents = async (app: ElectronApplication) => {
+  const contents = await Promise.all(app.windows().map((page) => page.locator('#editor').inputValue()));
+  return contents.toSorted();
+};
+
+// ファイルの更新日時を「今から minutesAgo 分前」にする
+const touch = (fullPath: string, minutesAgo: number) => {
+  const time = new Date(Date.now() - minutesAgo * 60 * 1000);
+  fs.utimesSync(fullPath, time, time);
+};
+
 test.describe('表示の上限', () => {
-  test.use({initialPosts: {'post_000.txt': 'a', 'post_001.txt': 'b', 'post_002.txt': 'c'}});
+  test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b', 'post_2.txt': 'c'}});
 
-  // status.json の maxPosts で上限を 2 にして起動する
-  const launchWithMax = async (launch: () => Promise<ElectronApplication>, userData: string) => {
-    fs.mkdirSync(userData, {recursive: true});
-    fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({maxPosts: 2, posts: {}}));
-    return launch();
-  };
+  test('更新日時の新しい付箋から開き、上限を超えた分は空きが出たら開くこと', async ({launch, postsDir}, testInfo) => {
+    touch(path.join(postsDir, 'post_0.txt'), 30);
+    touch(path.join(postsDir, 'post_1.txt'), 10);
+    touch(path.join(postsDir, 'post_2.txt'), 20);
 
-  const waitingLabel = (app: ElectronApplication) => app.evaluate(({Menu}) =>
-    Menu.getApplicationMenu()?.items[0].submenu?.items
-      .find((item) => item.label.startsWith('表示待ち'))?.label ?? null);
-
-  test('上限を超えた付箋は表示待ちになり、空きが出たら開くこと', async ({launch, postsDir}, testInfo) => {
-    const app = await launchWithMax(launch, testInfo.outputPath('user-data'));
+    const app = await launchWithMax(launch, testInfo.outputPath('user-data'), 2);
     await app.firstWindow();
     await expect.poll(() => windowCount(app)).toBe(2);
+    await expect.poll(() => shownContents(app)).toEqual(['b', 'c']);
     await expect.poll(() => waitingLabel(app)).toBe('表示待ちの付箋: 1 枚');
 
     // 起動中に追加したファイルも表示待ちになる
-    fs.writeFileSync(path.join(postsDir, 'post_003.txt'), 'd');
+    fs.writeFileSync(path.join(postsDir, 'post_3.txt'), 'd');
     await expect.poll(() => waitingLabel(app)).toBe('表示待ちの付箋: 2 枚');
     expect(await windowCount(app)).toBe(2);
 
-    // 1 枚消すと、名前順で次の付箋が開く
-    fs.unlinkSync(path.join(postsDir, 'post_000.txt'));
+    // 1 枚消すと、表示待ちのうち更新日時が新しい post_3 が開く
+    fs.unlinkSync(path.join(postsDir, 'post_1.txt'));
     await expect.poll(() => waitingLabel(app)).toBe('表示待ちの付箋: 1 枚');
-    await expect.poll(() => windowCount(app)).toBe(2);
+    await expect.poll(() => shownContents(app)).toEqual(['c', 'd']);
     await app.close();
 
     // 上限は次回のために保存される
@@ -190,12 +207,12 @@ test.describe('表示の上限', () => {
   });
 
   test('上限に達しているときは新しい付箋を作らず、ダイアログで知らせること', async ({launch, postsDir}, testInfo) => {
-    const app = await launchWithMax(launch, testInfo.outputPath('user-data'));
+    const app = await launchWithMax(launch, testInfo.outputPath('user-data'), 2);
     const post = await app.firstWindow();
     await expect.poll(() => windowCount(app)).toBe(2);
     await app.evaluate(({dialog}) => {
       const messages: string[] = [];
-      Object.assign(globalThis, {messages});
+      Reflect.set(globalThis, 'messages', messages);
       // 親ウィンドウなしで呼んでいるので、最初の引数がオプション
       Object.assign(dialog, {showMessageBox: (options: Electron.MessageBoxOptions) => {
         messages.push(options.message);
@@ -205,12 +222,41 @@ test.describe('表示の上限', () => {
 
     await post.locator('.fa-plus').click();
 
-    await expect.poll(() => app.evaluate(() =>
-      (globalThis as unknown as {messages: string[]}).messages)).toEqual(['表示できる付箋は 2 枚までです。']);
-    expect(fs.existsSync(path.join(postsDir, 'post_003.txt'))).toBe(false);
+    await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'messages')))
+      .toEqual(['表示できる付箋は 2 枚までです。']);
+    expect(fs.existsSync(path.join(postsDir, 'post_3.txt'))).toBe(false);
     expect(await windowCount(app)).toBe(2);
     await app.close();
   });
+});
+
+test.describe('新しい付箋のファイル名', () => {
+  test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b', 'post_3.txt': 'd'}});
+
+  test('空いている最小の番号を使うこと', async ({app, post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(3);
+    await post.locator('.fa-plus').click();
+
+    await expect.poll(() => windowCount(app)).toBe(4);
+    expect(fs.existsSync(path.join(postsDir, 'post_2.txt'))).toBe(true);
+  });
+});
+
+test('内容を変えずにフォーカスを外しても、ファイルに書き込まないこと', async ({launch, postsDir}) => {
+  const fullPath = path.join(postsDir, 'post_0.txt');
+  touch(fullPath, 10);
+  const before = fs.statSync(fullPath).mtimeMs;
+
+  const app = await launch();
+  const post = await app.firstWindow();
+  const editor = post.locator('#editor');
+  await expect(editor).toHaveValue('hello');
+  await editor.focus();
+  await editor.blur();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+
+  expect(fs.statSync(fullPath).mtimeMs).toBe(before);
+  await app.close();
 });
 
 test('上限の既定値は 30 で、状態ファイルに保存されること', async ({launch}, testInfo) => {
