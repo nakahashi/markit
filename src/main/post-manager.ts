@@ -67,12 +67,18 @@ export default class PostManager {
     // フォーカスを外さずに終了したときの編集を失わないよう、未保存の内容を書き込む
     saveDrafts();
 
+    // 書き込むのは開いている付箋と表示待ちの付箋の状態だけ（表示待ちのうち、待っている間に消えたものは除く）
     const posts: Record<string, PostState> = {};
-    for (const file in this.#all) {
-      posts[file] = {
-        autoResize: this.#all[file].autoResize,
-        bounds: this.#all[file].bounds
-      };
+    const fullPaths = [
+      ...windows.map((window) => instances.get(window)?.path ?? ''),
+      ...this.#waiting.filter((fullPath) => isPostFile(fullPath))
+    ];
+    for (const fullPath of fullPaths) {
+      const file = path.basename(fullPath);
+      const instance = this.#all[file];
+      if (instance) {
+        posts[file] = {autoResize: instance.autoResize, bounds: instance.bounds};
+      }
     }
 
     return {folder: this.folder, maxPosts: this.#maxPosts, posts};
@@ -175,6 +181,11 @@ export default class PostManager {
     window.on('closed', () => {
       void fileWatcher.close();
       windows = windows.filter((win) => win !== window);
+      // 閉じた付箋の状態は捨てる。同じ名前で作り直した付箋に、前の位置やサイズを引き継がないため。
+      // 付箋フォルダを変更したあとに届いたときは、新しいフォルダの同じ名前の付箋の状態を消さないよう、自分の状態のときだけ消す
+      if (this.#all[file] === instance) {
+        delete this.#all[file];
+      }
       this.#openWaiting();
     });
   }

@@ -128,7 +128,51 @@ test.describe('状態の保存', () => {
     const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
     expect(Object.keys(status.posts)).toEqual(['post_0.txt']);
   });
+
+  test('閉じた付箋の状態は捨てられ、同じ名前で作り直した付箋に引き継がれないこと', async ({launch}, testInfo) => {
+    const app = await launch();
+    await app.firstWindow();
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await app.evaluate(({BrowserWindow}) => {
+      BrowserWindow.getAllWindows().forEach((w) => w.setBounds({x: 120, y: 140, width: 260, height: 300}));
+    });
+
+    await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
+
+    // post_0.txt を × で消してから新しい付箋を作ると、空いた post_0.txt が使われる
+    const post0 = await findPost(app, 'a');
+    await post0.locator('.fa-remove').click();
+    await expect.poll(() => windowCount(app)).toBe(1);
+    const newWindow = app.waitForEvent('window');
+    await app.evaluate(({Menu}) => {
+      Menu.getApplicationMenu()?.items.find((item) => item.label === 'ファイル')?.submenu?.items
+        .find((item) => item.label === '新しい付箋')?.click();
+    });
+    const created = await newWindow;
+    await expect(created.locator('#editor')).toHaveValue('');
+    expect(await sizes(app)).toEqual([[200, 200], [260, 300]]);
+    await app.close();
+
+    const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+    expect(Object.keys(status.posts).toSorted()).toEqual(['post_0.txt', 'post_1.txt']);
+    expect(status.posts['post_0.txt'].bounds.width).not.toBe(260);
+  });
 });
+
+// 内容が content の付箋の画面を探す
+const findPost = async (app: ElectronApplication, content: string) => {
+  const pages = app.windows();
+  const contents = await Promise.all(pages.map((page) => page.locator('#editor').inputValue()));
+  const page = pages[contents.indexOf(content)];
+  if (!page) {
+    throw new Error(`内容が ${content} の付箋がありません`);
+  }
+  return page;
+};
+
+// 開いている付箋のウィンドウサイズ（並びは問わないので並べ替えて返す）
+const sizes = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) =>
+  BrowserWindow.getAllWindows().map((w) => w.getSize()).toSorted((a, b) => a[0] - b[0]));
 
 test.describe('付箋フォルダの変更', () => {
   test('変更したフォルダが次回起動時に引き継がれ、trash も作られること', async ({launch}, testInfo) => {
@@ -226,6 +270,28 @@ test.describe('表示の上限', () => {
     // 上限は次回のために保存される
     const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
     expect(status.maxPosts).toBe(2);
+  });
+
+  test('表示待ちの付箋が起動中に消えたら、その状態は書き込まないこと', async ({launch, postsDir}, testInfo) => {
+    touch(path.join(postsDir, 'post_0.txt'), 30);
+    touch(path.join(postsDir, 'post_1.txt'), 20);
+    touch(path.join(postsDir, 'post_2.txt'), 10);
+    const state = {bounds: {x: 120, y: 140, width: 260, height: 300}, autoResize: false};
+    fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+    fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({
+      folder: postsDir, maxPosts: 1,
+      posts: {'post_0.txt': state, 'post_1.txt': state, 'post_2.txt': state}
+    }));
+
+    // post_2 が開き、post_0 と post_1 は表示待ちになる
+    const app = await launch();
+    await app.firstWindow();
+    await expect.poll(() => waitingLabel(app)).toBe('表示待ちの付箋: 2 枚');
+    fs.unlinkSync(path.join(postsDir, 'post_0.txt'));
+    await app.close();
+
+    const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+    expect(Object.keys(status.posts).toSorted()).toEqual(['post_1.txt', 'post_2.txt']);
   });
 
   test('上限に達しているときは新しい付箋を作らず、ダイアログで知らせること', async ({launch, postsDir}, testInfo) => {
