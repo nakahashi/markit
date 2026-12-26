@@ -1,4 +1,4 @@
-import {BrowserWindow, shell, type IpcMain, type WebContents} from 'electron';
+import {BrowserWindow, dialog, shell, type IpcMain, type WebContents} from 'electron';
 import {watch} from 'chokidar';
 import path from 'path';
 import fs from 'fs';
@@ -269,10 +269,54 @@ export default class PostManager {
     ipcMain.on('post:open-link', (_e, url: string) => openExternal(url));
   }
 
-  remove(webContents: WebContents) {
+  // 付箋のウィンドウか
+  isPost(window: BrowserWindow): boolean {
+    return instances.has(window);
+  }
+
+  // 付箋ファイルをゴミ箱に移して付箋を閉じる。確認はしない（ゴミ箱から戻せるため）
+  async trash(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
-    // 追記してから消す。途中で失敗しても内容が失われないようにするため
-    trash(instance.path, instance.draft ?? readPost(instance.path) ?? '');
+    // 未保存の編集は先にファイルへ書いておく。ゴミ箱から戻したときに残っているように
+    if (instance.draft !== undefined) {
+      savePost(instance.path, instance.draft);
+      delete instance.draft;
+    }
+    try {
+      await shell.trashItem(instance.path);
+    } catch (error) {
+      // 外で消されたなどでファイルがないときは、移すものがないので閉じるだけにする
+      if (fs.existsSync(instance.path)) {
+        if (!window.isDestroyed()) {
+          void dialog.showMessageBox(window, {
+            type: 'error',
+            message: `「${path.basename(instance.path)}」をゴミ箱に移せませんでした。`,
+            detail: String(error)
+          });
+        }
+        return;
+      }
+    }
+    if (!window.isDestroyed()) {
+      window.close();
+    }
+  }
+
+  // 確認してから付箋ファイルを削除して付箋を閉じる。ゴミ箱を通さないので戻せない
+  async deletePermanently(webContents: WebContents) {
+    const {window, instance} = resolve(webContents);
+    const {response} = await dialog.showMessageBox(window, {
+      type: 'warning',
+      message: `「${path.basename(instance.path)}」を完全に削除しますか？`,
+      detail: 'ゴミ箱には移さないので、元に戻せません。',
+      buttons: ['削除', 'キャンセル'],
+      defaultId: 1,
+      cancelId: 1
+    });
+    if (response !== 0 || window.isDestroyed()) {
+      return;
+    }
+    delete instance.draft;
     fs.rmSync(instance.path, {force: true});
     window.close();
   }
@@ -354,23 +398,6 @@ function isOpen(fullPath: string): boolean {
 // 付箋フォルダがなければ作る
 function ensureFolder(folder: string) {
   fs.mkdirSync(folder, {recursive: true});
-}
-
-// 削除した付箋の内容を、付箋フォルダの .trash に見出しを付けて追記する。空の付箋は記録しない
-function trash(fullPath: string, content: string) {
-  if (content === '') {
-    return;
-  }
-  const body = content.endsWith('\n') ? content : `${content}\n`;
-  const header = `===== ${path.basename(fullPath)} (${formatDate(new Date())}) =====\n`;
-  fs.appendFileSync(path.join(path.dirname(fullPath), '.trash'), `${header}${body}\n`);
-}
-
-// 2026-12-26 10:30:00 の形にする（ローカル時刻）
-function formatDate(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 // 付箋ファイルの中身を読む。読めなかったときは null（空ファイルの '' と区別するため）

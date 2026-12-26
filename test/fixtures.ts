@@ -10,6 +10,8 @@ interface Fixtures {
   initialPosts: Record<string, string | Uint8Array>;
   appDir: string;
   postsDir: string;
+  // 本物のゴミ箱の代わりに、付箋のゴミ箱に移したファイルを置くフォルダ
+  trashDir: string;
   // 同じ posts / userData でアプリを起動する（再起動のテスト用）
   launch: () => Promise<ElectronApplication>;
   app: ElectronApplication;
@@ -36,10 +38,30 @@ export const test = base.extend<Fixtures>({
     await use(path.join(appDir, 'posts'));
   },
 
-  launch: async ({appDir}, use, testInfo) => {
-    await use(() => electron.launch({
-      args: [appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`]
-    }));
+  // 依存する fixture がないので空のパターンにする（Playwright の書き方）
+  // oxlint-disable-next-line no-empty-pattern
+  trashDir: async ({}, use, testInfo) => {
+    const dir = testInfo.outputPath('trash');
+    fs.mkdirSync(dir, {recursive: true});
+    await use(dir);
+  },
+
+  launch: async ({appDir, trashDir}, use, testInfo) => {
+    await use(async () => {
+      const app = await electron.launch({
+        args: [appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`]
+      });
+      // テストのファイルを本物のゴミ箱に入れないよう、ゴミ箱に移す処理を trashDir への移動に差し替える
+      await app.evaluate(({shell}, dir) => {
+        const nodeFs = process.getBuiltinModule('node:fs');
+        const nodePath = process.getBuiltinModule('node:path');
+        Object.assign(shell, {trashItem: (fullPath: string) => {
+          nodeFs.renameSync(fullPath, nodePath.join(dir, nodePath.basename(fullPath)));
+          return Promise.resolve();
+        }});
+      }, trashDir);
+      return app;
+    });
   },
 
   app: async ({launch}, use, testInfo) => {

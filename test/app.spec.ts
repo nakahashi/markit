@@ -257,34 +257,70 @@ test('+ボタンで新しい付箋が追加されること', async ({app, post, 
   expect(await windowCount(app)).toBe(2);
 });
 
-test('×ボタンで付箋が消え、内容が .trash に追記されること', async ({app, post, postsDir}) => {
-  await post.locator('.fa-remove').click();
-
-  await expect.poll(() => windowCount(app)).toBe(0);
-  expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
-  expect(fs.readFileSync(path.join(postsDir, '.trash'), 'utf8'))
-    .toMatch(/^===== post_0\.txt \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\) =====\nhello\n\n$/);
-});
-
-test.describe('同じ名前の付箋を続けて消したとき', () => {
-  test.use({initialPosts: {'post_0.txt': 'first'}});
-
-  test('前に消した内容を残したまま追記されること', async ({app, post, postsDir}) => {
+test.describe('削除', () => {
+  test('×ボタンで付箋が閉じ、ファイルがゴミ箱に移ること', async ({app, post, postsDir, trashDir}) => {
     await post.locator('.fa-remove').click();
-    await expect.poll(() => windowCount(app)).toBe(0);
 
-    // 消してすぐに同じ名前で作ると、chokidar が削除と追加をまとめて変更として扱い、付箋を開かないので少し待つ
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const reopening = app.waitForEvent('window');
-    fs.writeFileSync(path.join(postsDir, 'post_0.txt'), 'second');
-    const reopened = await reopening;
-    await expect(reopened.locator('#editor')).toHaveValue('second');
-    await reopened.locator('.fa-remove').click();
     await expect.poll(() => windowCount(app)).toBe(0);
-
-    const trash = fs.readFileSync(path.join(postsDir, '.trash'), 'utf8');
-    expect(trash).toMatch(/post_0\.txt .*\nfirst\n\n.*post_0\.txt .*\nsecond\n\n$/s);
+    expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
+    expect(fs.readFileSync(path.join(trashDir, 'post_0.txt'), 'utf8')).toBe('hello');
+    // 以前の版のように .trash へは追記しない
+    expect(fs.existsSync(path.join(postsDir, '.trash'))).toBe(false);
   });
+
+  test('メニューの「削除」は Shift+Cmd+D で、未保存の編集を保存してからゴミ箱に移すこと', async ({app, post, postsDir, trashDir}) => {
+    expect(await menuAccelerator(app, '削除')).toBe('Shift+Cmd+D');
+    // フォーカスを外さないので、編集はまだファイルに書かれていない
+    await post.locator('#editor').fill('edited');
+    await focusFirstWindow(app);
+    await clickMenu(app, '削除');
+
+    await expect.poll(() => windowCount(app)).toBe(0);
+    expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
+    expect(fs.readFileSync(path.join(trashDir, 'post_0.txt'), 'utf8')).toBe('edited');
+  });
+
+  test('ゴミ箱に移せなかったときは、付箋を閉じずにダイアログで知らせること', async ({app, post, postsDir}) => {
+    await app.evaluate(({dialog, shell}) => {
+      const messages: string[] = [];
+      Reflect.set(globalThis, 'messages', messages);
+      Object.assign(shell, {trashItem: () => Promise.reject(new Error('no trash'))});
+      // 付箋のウィンドウを親にして呼んでいるので、2 番目の引数がオプション
+      Object.assign(dialog, {showMessageBox: (_window: unknown, options: Electron.MessageBoxOptions) => {
+        messages.push(options.message);
+        return Promise.resolve({response: 0, checkboxChecked: false});
+      }});
+    });
+
+    await post.locator('.fa-remove').click();
+
+    await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'messages')))
+      .toEqual(['「post_0.txt」をゴミ箱に移せませんでした。']);
+    expect(await windowCount(app)).toBe(1);
+    expect(fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8')).toBe('hello');
+  });
+
+  for (const [button, response, removed] of [['削除', 0, true], ['キャンセル', 1, false]] as const) {
+    test(`メニューの「完全に削除」は Option+Cmd+A で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
+      expect(await menuAccelerator(app, '完全に削除')).toBe('Alt+Cmd+A');
+      await app.evaluate(({dialog}, answer) => {
+        const messages: string[] = [];
+        Reflect.set(globalThis, 'messages', messages);
+        Object.assign(dialog, {showMessageBox: (_window: unknown, options: Electron.MessageBoxOptions) => {
+          messages.push(options.message);
+          return Promise.resolve({response: answer, checkboxChecked: false});
+        }});
+      }, response);
+      await focusFirstWindow(app);
+      await clickMenu(app, '完全に削除');
+
+      await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'messages')))
+        .toEqual(['「post_0.txt」を完全に削除しますか？']);
+      await expect.poll(() => windowCount(app)).toBe(removed ? 0 : 1);
+      expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(!removed);
+      expect(fs.readdirSync(trashDir)).toEqual([]);
+    });
+  }
 });
 
 test('新しく作った付箋は Markdown のプレビューで表示し、ファイル名と Markdown マークは出さないこと', async ({app, post, postsDir}) => {
@@ -299,18 +335,6 @@ test('新しく作った付箋は Markdown のプレビューで表示し、フ�
   await expect(added.locator('.file-name')).toHaveText('');
   await expect(added.locator('.markdown-icon')).toHaveCount(0);
   await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_1.md'), 'utf8')).toBe('# 見出し');
-});
-
-test('空の付箋は .trash に記録しないこと', async ({app, post, postsDir}) => {
-  const newWindow = app.waitForEvent('window');
-  await post.locator('.fa-plus').click();
-  const added = await newWindow;
-  await expect.poll(() => windowCount(app)).toBe(2);
-
-  await added.locator('.fa-remove').click();
-  await expect.poll(() => windowCount(app)).toBe(1);
-  expect(fs.existsSync(path.join(postsDir, 'post_1.md'))).toBe(false);
-  expect(fs.existsSync(path.join(postsDir, '.trash'))).toBe(false);
 });
 
 test.describe('状態の保存', () => {
@@ -369,6 +393,22 @@ test.describe('状態の保存', () => {
     expect(status.posts['post_0.md'].bounds.width).not.toBe(260);
   });
 });
+
+// 最初に開いた付箋にフォーカスを当てる（メニューの削除はフォーカスのある付箋が対象）
+const focusFirstWindow = (app: ElectronApplication) =>
+  app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]?.focus());
+
+// ファイルメニューの項目を押す
+const clickMenu = (app: ElectronApplication, label: string) =>
+  app.evaluate(({Menu}, name) => {
+    Menu.getApplicationMenu()?.items.find((item) => item.label === 'ファイル')?.submenu?.items
+      .find((item) => item.label === name)?.click();
+  }, label);
+
+// ファイルメニューの項目のショートカット
+const menuAccelerator = (app: ElectronApplication, label: string) =>
+  app.evaluate(({Menu}, name) => Menu.getApplicationMenu()?.items.find((item) => item.label === 'ファイル')
+    ?.submenu?.items.find((item) => item.label === name)?.accelerator, label);
 
 // 内容が content の付箋の画面を探す
 const findPost = async (app: ElectronApplication, content: string) => {
@@ -522,7 +562,7 @@ test.describe('表示の上限', () => {
 
     await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'messages')))
       .toEqual(['表示できる付箋は 2 枚までです。']);
-    expect(fs.existsSync(path.join(postsDir, 'post_3.txt'))).toBe(false);
+    expect(fs.existsSync(path.join(postsDir, 'post_3.md'))).toBe(false);
     expect(await windowCount(app)).toBe(2);
     await app.close();
   });

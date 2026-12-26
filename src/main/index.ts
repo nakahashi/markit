@@ -1,4 +1,4 @@
-import {app, dialog, ipcMain, Menu, shell, Tray, type MenuItemConstructorOptions} from 'electron';
+import {app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, type MenuItemConstructorOptions, type WebContents} from 'electron';
 import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
@@ -114,7 +114,16 @@ function updateMenu() {
   }
 }
 
-ipcMain.on('remove-post', (e) => postManager.remove(e.sender));
+// × ボタンはゴミ箱に移す
+ipcMain.on('remove-post', (e) => void postManager.trash(e.sender));
+
+// フォーカスのある付箋に対して action を行う。付箋にフォーカスがなければ何もしない
+function withFocusedPost(action: (webContents: WebContents) => Promise<void>) {
+  const window = BrowserWindow.getFocusedWindow();
+  if (window && postManager.isPost(window)) {
+    void action(window.webContents);
+  }
+}
 
 // 付箋フォルダ直下に増えたファイルを付箋として開く（サブフォルダ配下は対象外）
 // 書き込み途中の中身で判定しないよう、書き込みが落ち着いてから 'add' を受け取る
@@ -158,7 +167,10 @@ function createMenu() {
     {
       label: 'ファイル',
       submenu: [
-        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost() }
+        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost() },
+        { type: 'separator' },
+        { label: '削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.trash(w)) },
+        { label: '完全に削除', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.deletePermanently(w)) }
       ]
     },
     {
