@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 
 import PostManager, {isPostFile, type NewPostExtension} from './post-manager';
+import SettingsWindow from './settings-window';
 import type {AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
@@ -19,6 +20,15 @@ const DEFAULT_MAX_POSTS = 30;
 
 const postManager = new PostManager();
 postManager.registerIpc(ipcMain);
+const settingsWindow = new SettingsWindow({
+  get: () => ({folder: postManager.folder, confirmPermanentDelete: postManager.confirmPermanentDelete}),
+  selectFolder,
+  openFolder: () => void shell.openPath(postManager.folder),
+  setConfirmPermanentDelete: (confirm) => {
+    postManager.confirmPermanentDelete = confirm;
+  }
+});
+settingsWindow.registerIpc(ipcMain);
 let watcher: FSWatcher | null = null;
 // ガベージコレクションで消えないよう参照を持っておく
 let tray: Tray | null = null;
@@ -151,7 +161,24 @@ async function selectFolder() {
 
     postManager.changeFolder(filePaths[0]);
     watchFolder();
+    settingsWindow.notifyChanged();
   }
+}
+
+// 完全に削除する。確認ダイアログで「今後はこのダイアログを表示しない」を付けると設定が変わるので、設定の画面にも知らせる
+async function deletePermanently(webContents: WebContents) {
+  await postManager.deletePermanently(webContents);
+  settingsWindow.notifyChanged();
+}
+
+// Cmd+W。付箋なら完全に削除し、設定のウィンドウなら閉じる
+function closeOrDelete() {
+  const window = BrowserWindow.getFocusedWindow();
+  if (window && settingsWindow.is(window)) {
+    settingsWindow.close();
+    return;
+  }
+  withFocusedPost(deletePermanently);
 }
 
 function createMenu() {
@@ -160,7 +187,8 @@ function createMenu() {
       label: app.name,
       submenu: [
         ...waitingMenuItems(),
-        { label: '付箋フォルダ指定...', click: () => void selectFolder() },
+        { label: '設定...', accelerator: 'Cmd+,', click: () => settingsWindow.open() },
+        { type: 'separator' },
         { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
         { label: '終了', accelerator: 'Cmd+Q', click: () => app.quit() }
       ]
@@ -173,7 +201,7 @@ function createMenu() {
         { type: 'separator' },
         { label: '削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.trash(w)) },
         { label: 'アーカイブ', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.archive(w)) },
-        { label: '完全に削除', accelerator: 'Cmd+W', click: () => withFocusedPost((w) => postManager.deletePermanently(w)) }
+        { label: '完全に削除', accelerator: 'Cmd+W', click: closeOrDelete }
       ]
     },
     {
@@ -223,7 +251,7 @@ function createTrayMenu() {
     ...waitingMenuItems(),
     { label: '新しい付箋', click: () => addPost('md') },
     { label: '新しいテキストの付箋', click: () => addPost('txt') },
-    { label: '付箋フォルダ指定...', click: () => void selectFolder() },
+    { label: '設定...', click: () => settingsWindow.open() },
     { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
     { label: '終了', click: () => app.quit() }
   ];

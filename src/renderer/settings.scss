@@ -1,0 +1,22 @@
+body {
+  margin: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.settings {
+  padding: 16px 20px;
+}
+
+// 長いパスは折り返して全部見せる（ドラッグで選択してコピーできるようにする）
+.folder {
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  border: 1px solid #ddd;
+  border-radius: 3px;
+  background-color: #f7f7f7;
+  font-size: 12px;
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}

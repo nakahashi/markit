@@ -663,9 +663,13 @@ const menuAccelerator = (app: ElectronApplication, label: string) =>
   app.evaluate(({Menu}, name) => Menu.getApplicationMenu()?.items.find((item) => item.label === 'ファイル')
     ?.submenu?.items.find((item) => item.label === name)?.accelerator, label);
 
+// 付箋の画面（設定の画面は除く）
+const postPages = (app: ElectronApplication) =>
+  app.windows().filter((page) => !page.url().endsWith('/settings.html'));
+
 // 内容が content の付箋の画面を探す
 const findPost = async (app: ElectronApplication, content: string) => {
-  const pages = app.windows();
+  const pages = postPages(app);
   const contents = await Promise.all(pages.map((page) => page.locator('#editor').inputValue()));
   const page = pages[contents.indexOf(content)];
   if (!page) {
@@ -678,6 +682,136 @@ const findPost = async (app: ElectronApplication, content: string) => {
 const sizes = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) =>
   BrowserWindow.getAllWindows().map((w) => w.getSize()).toSorted((a, b) => a[0] - b[0]));
 
+// アプリのメニューの項目
+const appMenuItem = (app: ElectronApplication, label: string) => app.evaluate(({Menu}, name) => {
+  const item = Menu.getApplicationMenu()?.items[0].submenu?.items.find((menuItem) => menuItem.label === name);
+  return item ? {accelerator: item.accelerator} : null;
+}, label);
+
+// アプリのメニューの「設定...」で設定の画面を開く（まだ開いていないとき用）
+const openSettings = async (app: ElectronApplication) => {
+  const opened = app.waitForEvent('window');
+  await app.evaluate(({Menu}) => {
+    Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label === '設定...')?.click();
+  });
+  const page = await opened;
+  await page.locator('#confirm-permanent-delete').waitFor();
+  return page;
+};
+
+// フォルダ選択ダイアログの代わりに dir を返すようにして、設定の画面の「変更...」を押す
+const selectFolderInSettings = async (app: ElectronApplication, settings: Page, dir: string) => {
+  await app.evaluate(({dialog}, folder) => {
+    dialog.showOpenDialog = () => Promise.resolve({canceled: false, filePaths: [folder]});
+  }, dir);
+  await settings.locator('#select-folder').click();
+};
+
+test.describe('設定', () => {
+  test('アプリのメニューの「設定...」は Cmd+, で、付箋フォルダと削除の確認の設定を表示すること', async ({app, post: _post, postsDir}) => {
+    expect(await appMenuItem(app, '設定...')).toEqual({accelerator: 'Cmd+,'});
+    // 付箋フォルダの指定は設定の画面へ移したので、メニューにはない
+    expect(await appMenuItem(app, '付箋フォルダ指定...')).toBeNull();
+
+    const settings = await openSettings(app);
+    await expect(settings).toHaveTitle('設定');
+    await expect(settings.locator('#folder')).toHaveText(postsDir);
+    await expect(settings.locator('#confirm-permanent-delete')).toBeChecked();
+    expect(await windowCount(app)).toBe(2);
+
+    // もう一度開いても、2 枚目は開かない
+    await app.evaluate(({Menu}) => {
+      Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label === '設定...')?.click();
+    });
+    expect(await windowCount(app)).toBe(2);
+  });
+
+  test('フォルダ選択をキャンセルしたときは、付箋フォルダを変えないこと', async ({app, post, postsDir}) => {
+    const settings = await openSettings(app);
+    await app.evaluate(({dialog}) => {
+      dialog.showOpenDialog = () => Promise.resolve({canceled: true, filePaths: []});
+    });
+    await settings.locator('#select-folder').click();
+
+    await expect(settings.locator('#folder')).toHaveText(postsDir);
+    await expect(post.locator('#editor')).toHaveValue('hello');
+  });
+
+  test('設定の画面で Cmd+W を押すと設定の画面を閉じ、付箋は消さないこと', async ({app, post: _post, postsDir}) => {
+    const settings = await openSettings(app);
+    await (await app.browserWindow(settings)).evaluate((window) => window.focus());
+    await clickMenu(app, '完全に削除');
+
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(true);
+  });
+
+  test.describe('削除の確認ダイアログ', () => {
+    test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b'}});
+
+    // 確認ダイアログを差し替え、出たメッセージを記録して、チェックボックスを checked にして「削除」を選んだことにする
+    const stubDialog = (app: ElectronApplication, checked: boolean) => app.evaluate(({dialog}, checkboxChecked) => {
+      const messages: string[] = [];
+      Reflect.set(globalThis, 'messages', messages);
+      Object.assign(dialog, {showMessageBox: (_window: unknown, options: Electron.MessageBoxOptions) => {
+        messages.push(options.message);
+        return Promise.resolve({response: 0, checkboxChecked});
+      }});
+    }, checked);
+    const messages = (app: ElectronApplication) => app.evaluate(() => Reflect.get(globalThis, 'messages'));
+    const deletePost = async (app: ElectronApplication, content: string) => {
+      await focusPost(app, await findPost(app, content));
+      await clickMenu(app, '完全に削除');
+    };
+
+    test('チェックを外すと確認せずに消し、次回起動時も外れたままであること', async ({launch, postsDir}, testInfo) => {
+      let app = await launch();
+      await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
+      let settings = await openSettings(app);
+      await settings.locator('#confirm-permanent-delete').uncheck();
+      await stubDialog(app, false);
+      await deletePost(app, 'a');
+      await expect.poll(() => fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
+      expect(await messages(app)).toEqual([]);
+      await app.close();
+
+      const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+      expect(status.confirmPermanentDelete).toBe(false);
+
+      app = await launch();
+      await expect.poll(() => shownContents(app)).toEqual(['b']);
+      settings = await openSettings(app);
+      await expect(settings.locator('#confirm-permanent-delete')).not.toBeChecked();
+      await app.close();
+    });
+
+    test('チェックを付け直すと、また確認すること', async ({launch}, testInfo) => {
+      fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+      fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({confirmPermanentDelete: false, posts: {}}));
+      const app = await launch();
+      await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
+      const settings = await openSettings(app);
+      await expect(settings.locator('#confirm-permanent-delete')).not.toBeChecked();
+      await settings.locator('#confirm-permanent-delete').check();
+      await stubDialog(app, false);
+      await deletePost(app, 'a');
+      await expect.poll(() => messages(app)).toEqual(['「post_0.txt」を完全に削除しますか？']);
+      await app.close();
+    });
+
+    test('確認ダイアログで「今後はこのダイアログを表示しない」を付けると、設定の画面のチェックも外れること', async ({launch}) => {
+      const app = await launch();
+      await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
+      const settings = await openSettings(app);
+      await expect(settings.locator('#confirm-permanent-delete')).toBeChecked();
+      await stubDialog(app, true);
+      await deletePost(app, 'a');
+      await expect(settings.locator('#confirm-permanent-delete')).not.toBeChecked();
+      await app.close();
+    });
+  });
+});
+
 test.describe('付箋フォルダの変更', () => {
   test('変更したフォルダが次回起動時に引き継がれること', async ({launch}, testInfo) => {
     const otherDir = testInfo.outputPath('other');
@@ -686,14 +820,12 @@ test.describe('付箋フォルダの変更', () => {
 
     const first = await launch();
     await first.firstWindow();
-    // フォルダ選択ダイアログの代わりに otherDir を返し、メニューから付箋フォルダを変更する
-    await first.evaluate(({dialog, Menu}, dir) => {
-      dialog.showOpenDialog = () => Promise.resolve({canceled: false, filePaths: [dir]});
-      Menu.getApplicationMenu()?.items[0].submenu?.items
-        .find((item) => item.label === '付箋フォルダ指定...')?.click();
-    }, otherDir);
-    const changed = await first.waitForEvent('window');
-    await expect(changed.locator('#editor')).toHaveValue('other');
+    const settings = await openSettings(first);
+    const changed = first.waitForEvent('window');
+    await selectFolderInSettings(first, settings, otherDir);
+    await expect((await changed).locator('#editor')).toHaveValue('other');
+    // 設定の画面の表示も新しいフォルダになる
+    await expect(settings.locator('#folder')).toHaveText(otherDir);
     await first.close();
 
     const second = await launch();
@@ -735,7 +867,7 @@ const waitingLabel = (app: ElectronApplication) => app.evaluate(({Menu}) =>
 
 // 開いている付箋の内容（並びは問わないので並べ替えて返す）
 const shownContents = async (app: ElectronApplication) => {
-  const contents = await Promise.all(app.windows().map((page) => page.locator('#editor').inputValue()));
+  const contents = await Promise.all(postPages(app).map((page) => page.locator('#editor').inputValue()));
   return contents.toSorted();
 };
 
@@ -916,11 +1048,7 @@ test('フォーカスを外さずに付箋フォルダを変更しても、編�
   fs.mkdirSync(otherDir);
   await post.locator('#editor').fill('edited before change');
 
-  await app.evaluate(({dialog, Menu}, dir) => {
-    dialog.showOpenDialog = () => Promise.resolve({canceled: false, filePaths: [dir]});
-    Menu.getApplicationMenu()?.items[0].submenu?.items
-      .find((item) => item.label === '付箋フォルダ指定...')?.click();
-  }, otherDir);
+  await selectFolderInSettings(app, await openSettings(app), otherDir);
 
   await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8'))
     .toBe('edited before change');

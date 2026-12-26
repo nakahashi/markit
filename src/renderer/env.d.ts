@@ -1,8 +1,11 @@
 import type {MarkitApi} from '../preload';
+import type {SettingsApi} from '../preload/settings';
 
 declare global {
   interface Window {
-    // preload で公開されたAPI
+    // preload で公開されたAPI（付箋の画面）
     markit: MarkitApi;
+    // preload で公開されたAPI（設定の画面）
+    markitSettings: SettingsApi;
   }
 }

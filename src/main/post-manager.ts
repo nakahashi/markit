@@ -98,6 +98,15 @@ export default class PostManager {
     return this.#maxPosts;
   }
 
+  // 完全に削除するときに確認ダイアログを出すか（設定の画面から変えられる）
+  get confirmPermanentDelete(): boolean {
+    return this.#confirmPermanentDelete;
+  }
+
+  set confirmPermanentDelete(confirm: boolean) {
+    this.#confirmPermanentDelete = confirm;
+  }
+
   // 上限を超えたため表示を待っている付箋の数
   get waitingCount(): number {
     return this.#waiting.length;

@@ -27,3 +27,9 @@ export interface PostInit {
   // テキストファイル（.txt）か。ヘッダーのファイル名の前にテキストのマークを出す
   text: boolean;
 }
+
+// 設定の画面で表示・変更する設定
+export interface Settings {
+  folder: string;
+  confirmPermanentDelete: boolean;
+}

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <!-- dev では Vite がスタイルを <style> で挿入するため 'unsafe-inline' が必要 -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:">
+    <title>設定</title>
+  </head>
+  <body>
+    <div id="container"></div>
+
+    <script type="module" src="./settings.tsx"></script>
+  </body>
+</html>
