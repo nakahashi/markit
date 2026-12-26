@@ -1,5 +1,7 @@
-import React, {type ChangeEvent, type FocusEvent} from 'react';
+import React, {type ChangeEvent, type FocusEvent, type MouseEvent} from 'react';
 import {createRoot} from 'react-dom/client';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
 import './style.scss';
@@ -9,7 +11,7 @@ const markit = window.markit;
 
 interface PostProps {}
 
-// Markdown のファイル名か（ヘッダーのファイル名の前に Markdown マークを出す）
+// Markdown のファイル名か（ヘッダーのファイル名の前に Markdown マークを出し、編集していないあいだはプレビューで表示する）
 function isMarkdown(fileName: string): boolean {
   return /\.(md|markdown)$/i.test(fileName);
 }
@@ -28,7 +30,11 @@ interface PostViewState {
   content: string;
   autoResize: boolean;
   fileName: string | null;
+  // 入力欄で編集しているか。Markdown のファイルでは、編集していないあいだプレビューを表示する
+  editing: boolean;
 }
+
+const REMARK_PLUGINS = [remarkGfm];
 
 const TEXTAREA_STYLE = {
   hidden: { overflow: 'hidden' },
@@ -42,6 +48,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     content: '',
     autoResize: false,
     fileName: null,
+    editing: false,
   };
 
   createStateByDiff(diff: Partial<PostViewState>): PostViewState {
@@ -55,7 +62,7 @@ class Post extends React.Component<PostProps, PostViewState> {
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
     const {content, autoResize, fileName} = await markit.init();
-    this.setState(content ? { content, autoResize, fileName } : { autoResize, fileName });
+    this.setState({ content, autoResize, fileName });
     markit.onContentChanged(this.handleFileUpdate);
 
     window.addEventListener('resize', this.handleResize);
@@ -67,6 +74,16 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (prevState.autoResize !== this.state.autoResize) {
       markit.setAutoResize(this.state.autoResize);
     }
+    // プレビューから編集に戻ったら、そのまま入力できるようにする
+    if (!prevState.editing && this.state.editing) {
+      document.getElementById('editor')?.focus();
+    }
+  }
+
+  // プレビューを表示するか。内容が空のときは、クリックする場所がなくならないよう入力欄のままにする
+  get showsPreview(): boolean {
+    const {fileName, content, editing} = this.state;
+    return fileName !== null && isMarkdown(fileName) && content !== '' && !editing;
   }
 
   handleFileUpdate = (content: string) => {
@@ -102,6 +119,25 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   handleBlur = (event: FocusEvent<HTMLTextAreaElement>) => {
     markit.save(event.target.value);
+    this.setState(this.createStateByDiff({ editing: false }));
+  }
+
+  handlePreviewClick = (event: MouseEvent<HTMLDivElement>) => {
+    // リンクは付箋の中では開かず、ブラウザで開くようメインプロセスに頼む。編集には戻らない。
+    // 開けないリンク（file: など）は href が空になっているので、そのままだと付箋を読み込み直してしまう
+    const link = event.target instanceof Element ? event.target.closest('a') : null;
+    if (link) {
+      event.preventDefault();
+      if (link.getAttribute('href')) {
+        markit.openLink(link.href);
+      }
+      return;
+    }
+    // 文字を選んでコピーしようとしているときも、編集には戻らない
+    if (window.getSelection()?.toString()) {
+      return;
+    }
+    this.setState(this.createStateByDiff({ editing: true }));
   }
 
   handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -148,12 +184,18 @@ class Post extends React.Component<PostProps, PostViewState> {
           />
         </div>
         <div className="body fix-height">
-          <textarea id="editor" className="fix-width fix-height"
+          {/* 高さの自動調整は入力欄の大きさで判断するので、プレビュー中も入力欄は隠すだけで残しておく */}
+          <textarea id="editor" className={`fix-width fix-height${this.showsPreview ? ' hidden-editor' : ''}`}
             style={textareaStyle}
             value={this.state.content}
             onChange={this.handleChange}
             onBlur={this.handleBlur}
           />
+          {this.showsPreview && (
+            <div className="preview" onClick={this.handlePreviewClick}>
+              <Markdown remarkPlugins={REMARK_PLUGINS}>{this.state.content}</Markdown>
+            </div>
+          )}
         </div>
       </div>
     );

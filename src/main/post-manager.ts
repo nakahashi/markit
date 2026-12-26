@@ -1,4 +1,4 @@
-import {BrowserWindow, type IpcMain, type WebContents} from 'electron';
+import {BrowserWindow, shell, type IpcMain, type WebContents} from 'electron';
 import {watch} from 'chokidar';
 import path from 'path';
 import fs from 'fs';
@@ -152,6 +152,22 @@ export default class PostManager {
     window.on('resize', updateBounds);
     window.on('move', updateBounds);
 
+    // Markdown のプレビューのリンクなどで、付箋のウィンドウ自体が別のページへ移らないようにする。
+    // 移った先のページにも preload の API が公開され、付箋を書き換えたり消したりできてしまうため
+    window.webContents.on('will-navigate', (event, url) => {
+      // 開発時の再読み込み（同じページ）は止めない
+      if (url === window.webContents.getURL()) {
+        return;
+      }
+      event.preventDefault();
+      openExternal(url);
+    });
+    // Cmd+クリックなどで新しいウィンドウを開こうとしたときも、アプリ内では開かない
+    window.webContents.setWindowOpenHandler(({url}) => {
+      openExternal(url);
+      return {action: 'deny'};
+    });
+
     window.webContents.on('before-input-event', (event, input) => {
       const isDevToolsKey = input.type === 'keyDown' && input.shift &&
         (input.meta || input.control) && input.key.toLowerCase() === 'i';
@@ -249,6 +265,7 @@ export default class PostManager {
       window.setSize(width, height + delta);
     });
     ipcMain.on('post:show', (e) => resolve(e.sender).window.show());
+    ipcMain.on('post:open-link', (_e, url: string) => openExternal(url));
   }
 
   remove(webContents: WebContents) {
@@ -407,5 +424,18 @@ function getNewFullPath(folder: string): string {
     if (!files.has(candidate)) {
       return path.join(folder, candidate);
     }
+  }
+}
+
+// http / https のリンクだけ既定のブラウザで開く。file: などは開かない
+function openExternal(url: string) {
+  let protocol: string;
+  try {
+    protocol = new URL(url).protocol;
+  } catch {
+    return;
+  }
+  if (protocol === 'http:' || protocol === 'https:') {
+    void shell.openExternal(url);
   }
 }

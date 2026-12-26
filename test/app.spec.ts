@@ -6,6 +6,21 @@ import {test, expect} from './fixtures';
 const windowCount = (app: ElectronApplication) =>
   app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length);
 
+// メインプロセスで、ブラウザで開こうとした URL を記録しておく場所
+declare global {
+  var openedUrls: string[] | undefined;
+}
+
+// 実際にブラウザを開かないよう、開こうとした URL を記録するだけにする
+const recordOpenExternal = (app: ElectronApplication) => app.evaluate(({shell}) => {
+  globalThis.openedUrls = [];
+  shell.openExternal = async (url: string) => {
+    globalThis.openedUrls?.push(url);
+  };
+});
+const openedUrls = (app: ElectronApplication) =>
+  app.evaluate(() => globalThis.openedUrls ?? []);
+
 test('起動して付箋の内容が表示されること', async ({post}) => {
   await expect(post.locator('#editor')).toHaveValue('hello');
 });
@@ -69,12 +84,119 @@ test.describe('外から置いたファイルの付箋', () => {
   });
 });
 
+test.describe('Markdown のプレビュー', () => {
+  test.use({initialPosts: {'memo.md': '# 見出し\n\n本文'}});
+
+  test('編集していないあいだはプレビューを表示し、見出しを大きくしすぎないこと', async ({post}) => {
+    const preview = post.locator('.preview');
+    await expect(preview.locator('h1')).toHaveText('見出し');
+    await expect(post.locator('#editor')).toBeHidden();
+
+    const size = (selector: string) => preview.locator(selector).evaluate((el) =>
+      parseFloat(el.ownerDocument.defaultView?.getComputedStyle(el).fontSize ?? ''));
+    expect(await size('h1')).toBeLessThanOrEqual(await size('p') * 1.25);
+  });
+
+  test('クリックすると編集に戻り、フォーカスを外すと保存してプレビューに戻ること', async ({post, postsDir}) => {
+    await post.locator('.preview p').click();
+    const editor = post.locator('#editor');
+    await expect(editor).toBeFocused();
+    await expect(post.locator('.preview')).toHaveCount(0);
+
+    await editor.fill('## 変えた');
+    await editor.blur();
+
+    await expect(post.locator('.preview h2')).toHaveText('変えた');
+    await expect.poll(() => fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toBe('## 変えた');
+  });
+
+  test('内容を空にすると、フォーカスを外しても入力欄のままであること', async ({post}) => {
+    await post.locator('.preview p').click();
+    const editor = post.locator('#editor');
+    await editor.fill('');
+    await editor.blur();
+
+    await expect(editor).toBeVisible();
+    await expect(post.locator('.preview')).toHaveCount(0);
+  });
+
+  test('外でファイルを書き換えると、プレビューを描き直すこと', async ({post, postsDir}) => {
+    await expect(post.locator('.preview h1')).toBeVisible();
+    fs.writeFileSync(path.join(postsDir, 'memo.md'), '- 外で書いた');
+
+    await expect(post.locator('.preview li')).toHaveText('外で書いた');
+  });
+});
+
+test.describe('Markdown のプレビューのチェックリスト', () => {
+  test.use({initialPosts: {'todo.md': '- [ ] やること'}});
+
+  test('チェックボックスを押しても切り替えず、編集に戻ること', async ({post, postsDir}) => {
+    const checkbox = post.locator('.preview input[type="checkbox"]');
+    await expect(checkbox).not.toBeChecked();
+    await checkbox.click({force: true});
+
+    await expect(post.locator('#editor')).toBeFocused();
+    expect(fs.readFileSync(path.join(postsDir, 'todo.md'), 'utf8')).toBe('- [ ] やること');
+  });
+});
+
+test.describe('Markdown のプレビューの HTML', () => {
+  test.use({initialPosts: {'html.md': '<b>太字</b><img src="x" onerror="document.title=\'xss\'">'}});
+
+  test('HTML をタグとして解釈せず、そのままの文字として表示すること', async ({post}) => {
+    const preview = post.locator('.preview');
+    await expect(preview).toContainText('<b>太字</b>');
+    await expect(preview.locator('b, img')).toHaveCount(0);
+    expect(await post.title()).not.toBe('xss');
+  });
+});
+
+test.describe('Markdown のプレビューのリンク', () => {
+  test.use({initialPosts: {'link.md': '[web](https://example.com/) [file](file:///etc/hosts)'}});
+
+  test('http / https のリンクだけブラウザで開き、付箋のウィンドウは移らないこと', async ({app, post}) => {
+    await recordOpenExternal(app);
+    const url = post.url();
+
+    await post.locator('.preview a', {hasText: 'web'}).click();
+    await expect.poll(() => openedUrls(app)).toEqual(['https://example.com/']);
+
+    await post.locator('.preview a', {hasText: 'file'}).click();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(await openedUrls(app)).toEqual(['https://example.com/']);
+
+    expect(post.url()).toBe(url);
+    // リンクを押しても編集には戻らない
+    await expect(post.locator('.preview')).toBeVisible();
+  });
+
+  test('ページから別の URL へ移ろうとしても、付箋のウィンドウは移らずブラウザで開くこと', async ({app, post}) => {
+    await recordOpenExternal(app);
+    const url = post.url();
+
+    // Playwright の操作は取り消された移動を待ち続けるので、確かめるのもメインプロセスから行う
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]?.webContents
+      .executeJavaScript('location.href = "https://example.com/moved"'));
+    await expect.poll(() => openedUrls(app)).toEqual(['https://example.com/moved']);
+    expect(await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]?.webContents.getURL()))
+      .toBe(url);
+  });
+});
+
 test.describe('Markdown ではないファイルの付箋', () => {
   test.use({initialPosts: {'memo.txt': 'memo'}});
 
   test('Markdown マークを表示しないこと', async ({post}) => {
     await expect(post.locator('.file-name')).toHaveText('memo.txt');
     await expect(post.locator('.markdown-icon')).toHaveCount(0);
+  });
+
+  test('# で始まる内容でもプレビューせず、テキストのまま表示すること', async ({post, postsDir}) => {
+    fs.writeFileSync(path.join(postsDir, 'memo.txt'), '# not heading');
+    await expect(post.locator('#editor')).toHaveValue('# not heading');
+    await expect(post.locator('#editor')).toBeVisible();
+    await expect(post.locator('.preview')).toHaveCount(0);
   });
 });
 

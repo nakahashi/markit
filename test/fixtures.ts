@@ -57,7 +57,8 @@ export const test = base.extend<Fixtures>({
   // 最初に開いた付箋の画面
   post: async ({app}, use) => {
     const window = await app.firstWindow();
-    await window.locator('#editor').waitFor();
+    // Markdown の付箋はプレビュー中に入力欄を隠すので、表示ではなく要素ができるのを待つ
+    await window.locator('#editor').waitFor({state: 'attached'});
     await use(window);
   }
 });
