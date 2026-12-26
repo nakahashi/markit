@@ -3,7 +3,7 @@ import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
 
-import PostManager, {isPostFile} from './post-manager';
+import PostManager, {isPostFile, type NewPostExtension} from './post-manager';
 import type {AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
@@ -81,9 +81,9 @@ function isPositiveInteger(value: unknown): value is number {
 
 ipcMain.on('add-post', () => addPost());
 
-// 新しい付箋を作る。表示の上限に達していて作れないときは、その旨をダイアログで伝える
-function addPost() {
-  if (postManager.add()) {
+// 新しい付箋を作る（既定は Markdown）。表示の上限に達していて作れないときは、その旨をダイアログで伝える
+function addPost(extension: NewPostExtension = 'md') {
+  if (postManager.add(extension)) {
     return;
   }
   void dialog.showMessageBox({
@@ -167,7 +167,8 @@ function createMenu() {
     {
       label: 'ファイル',
       submenu: [
-        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost() },
+        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost('md') },
+        { label: '新しいテキストの付箋', accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
         { type: 'separator' },
         { label: '削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.trash(w)) },
         { label: 'アーカイブ', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.archive(w)) },
@@ -219,7 +220,8 @@ function createMenu() {
 function createTrayMenu() {
   const menuTemplate: MenuItemConstructorOptions[] = [
     ...waitingMenuItems(),
-    { label: '新しい付箋', click: () => addPost() },
+    { label: '新しい付箋', click: () => addPost('md') },
+    { label: '新しいテキストの付箋', click: () => addPost('txt') },
     { label: '付箋フォルダ指定...', click: () => void selectFolder() },
     { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
     { label: '終了', click: () => app.quit() }

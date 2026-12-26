@@ -11,6 +11,9 @@ interface Instance extends PostState {
   draft?: string;
 }
 
+// 新しく作る付箋の拡張子（Markdown かプレーンテキストか）
+export type NewPostExtension = 'md' | 'txt';
+
 const newInstance = (): Instance => ({path: '', bounds: {}, autoResize: false});
 
 let windows: BrowserWindow[] = [];
@@ -206,12 +209,13 @@ export default class PostManager {
     });
   }
 
-  // 新しい付箋を作って開く。上限に達しているときは作らずに false を返す
-  add(): boolean {
+  // 新しい付箋を作って開く。extension は Markdown（md）かプレーンテキスト（txt）か。
+  // 上限に達しているときは作らずに false を返す
+  add(extension: NewPostExtension = 'md'): boolean {
     if (this.isFull) {
       return false;
     }
-    const fullPath = getNewFullPath(this.folder);
+    const fullPath = getNewFullPath(this.folder, extension);
     fs.writeFileSync(fullPath, '');
     // 空ファイルなので判定や書き込み完了を待たずにすぐ開く
     this.open(fullPath);
@@ -491,14 +495,14 @@ function isMarkdown(file: string): boolean {
   return /\.(md|markdown)$/i.test(file);
 }
 
-// post_0.md, post_1.md … のうち、空いている最小の番号のファイル名を返す（番号に上限はない）。
-// 以前の版で作った post_<番号>.txt がある番号も使わない（同じ番号の付箋が 2 つあると紛らわしいため）
-function getNewFullPath(folder: string): string {
+// post_0.<拡張子>, post_1.<拡張子> … のうち、空いている最小の番号のファイル名を返す（番号に上限はない）。
+// .md と .txt のどちらかがある番号は使わない（同じ番号の付箋が 2 つあると紛らわしいため）
+function getNewFullPath(folder: string, extension: NewPostExtension): string {
   const files = new Set(fs.readdirSync(folder));
 
   for (let i = 0; ; i++) {
     if (!files.has(`post_${i}.md`) && !files.has(`post_${i}.txt`)) {
-      return path.join(folder, `post_${i}.md`);
+      return path.join(folder, `post_${i}.${extension}`);
     }
   }
 }

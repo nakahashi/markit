@@ -622,6 +622,36 @@ test.describe('新しい付箋のファイル名', () => {
     expect(fs.existsSync(path.join(postsDir, 'post_2.md'))).toBe(true);
     expect(fs.existsSync(path.join(postsDir, 'post_0.md'))).toBe(false);
   });
+
+  test('メニューの「新しい付箋」は Cmd+N で、Markdown のファイルを作ること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(3);
+    expect(await menuAccelerator(app, '新しい付箋')).toBe('Cmd+N');
+    await clickMenu(app, '新しい付箋');
+
+    await expect.poll(() => windowCount(app)).toBe(4);
+    expect(fs.existsSync(path.join(postsDir, 'post_2.md'))).toBe(true);
+  });
+
+  test('メニューの「新しいテキストの付箋」は Shift+Cmd+N で、空いている最小の番号の .txt を作ること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(3);
+    expect(await menuAccelerator(app, '新しいテキストの付箋')).toBe('Shift+Cmd+N');
+    const newWindow = app.waitForEvent('window');
+    await clickMenu(app, '新しいテキストの付箋');
+    const added = await newWindow;
+
+    await expect.poll(() => windowCount(app)).toBe(4);
+    expect(fs.existsSync(path.join(postsDir, 'post_2.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(postsDir, 'post_2.md'))).toBe(false);
+
+    // プレーンテキストの付箋なので、# で始めてもプレビューしない。markit 付箋なのでファイル名も出さない
+    const editor = added.locator('#editor');
+    await editor.fill('# 見出し');
+    await editor.blur();
+    await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_2.txt'), 'utf8')).toBe('# 見出し');
+    await expect(editor).toBeVisible();
+    await expect(added.locator('.preview')).toHaveCount(0);
+    await expect(added.locator('.file-name')).toHaveText('');
+  });
 });
 
 test('内容を変えずにフォーカスを外しても、ファイルに書き込まないこと', async ({launch, postsDir}) => {
