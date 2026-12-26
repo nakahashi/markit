@@ -204,6 +204,11 @@ $color-preview-code: #F4F2B0;
       padding: 0;
       font-size: inherit;
       background: none;
+      // 色付けの配色（highlight.js）の余白と白い背景は使わず、付箋の色にする
+      &.hljs {
+        padding: 0;
+        overflow-x: visible;
+      }
       // Bootstrap は pre code を折り返すので戻す
       white-space: inherit;
     }

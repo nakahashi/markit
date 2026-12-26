@@ -259,6 +259,22 @@ test.describe('フォーカスのない Markdown の付箋', () => {
   });
 });
 
+test.describe('Markdown のプレビューのコードブロック', () => {
+  test.use({initialPosts: {'code.md': '```js\nconst a = 1;\n```\n\n```\nconst b = 2;\n```\n\n```nosuchlang\nconst c = 3;\n```'}});
+
+  test('言語名を書いたコードブロックだけ色を付け、背景は付箋の色のままにすること', async ({post}) => {
+    const blocks = post.locator('.preview pre');
+    await expect(blocks).toHaveCount(3);
+    await expect(blocks.nth(0).locator('.hljs-keyword')).toHaveText('const');
+    await expect(blocks.nth(1).locator('[class^="hljs-"]')).toHaveCount(0);
+    await expect(blocks.nth(2).locator('[class^="hljs-"]')).toHaveCount(0);
+
+    const background = (selector: string) => post.locator(selector).first().evaluate((el) =>
+      el.ownerDocument.defaultView?.getComputedStyle(el).backgroundColor);
+    expect(await background('.preview pre code.hljs')).toBe('rgba(0, 0, 0, 0)');
+  });
+});
+
 test.describe('Markdown のプレビューの HTML', () => {
   test.use({initialPosts: {'html.md': '<b>太字</b><img src="x" onerror="document.title=\'xss\'">'}});
 
