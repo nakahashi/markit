@@ -11,11 +11,6 @@ const markit = window.markit;
 
 interface PostProps {}
 
-// Markdown のファイル名か（ヘッダーのファイル名の前に Markdown マークを出し、編集していないあいだはプレビューで表示する）
-function isMarkdown(fileName: string): boolean {
-  return /\.(md|markdown)$/i.test(fileName);
-}
-
 // Markdown マーク（https://github.com/dcurtis/markdown-mark 、CC0）。色は文字色に合わせる
 function MarkdownIcon() {
   return (
@@ -30,6 +25,8 @@ interface PostViewState {
   content: string;
   autoResize: boolean;
   fileName: string | null;
+  // Markdown のファイルか。ヘッダーのファイル名の前に Markdown マークを出し、編集していないあいだはプレビューで表示する
+  markdown: boolean;
   // 入力欄で編集しているか。Markdown のファイルでは、編集していないあいだプレビューを表示する
   editing: boolean;
 }
@@ -48,6 +45,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     content: '',
     autoResize: false,
     fileName: null,
+    markdown: false,
     editing: false,
   };
 
@@ -61,8 +59,8 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
-    const {content, autoResize, fileName} = await markit.init();
-    this.setState({ content, autoResize, fileName });
+    const {content, autoResize, fileName, markdown} = await markit.init();
+    this.setState({ content, autoResize, fileName, markdown });
     markit.onContentChanged(this.handleFileUpdate);
 
     window.addEventListener('resize', this.handleResize);
@@ -82,8 +80,8 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   // プレビューを表示するか。内容が空のときは、クリックする場所がなくならないよう入力欄のままにする
   get showsPreview(): boolean {
-    const {fileName, content, editing} = this.state;
-    return fileName !== null && isMarkdown(fileName) && content !== '' && !editing;
+    const {markdown, content, editing} = this.state;
+    return markdown && content !== '' && !editing;
   }
 
   handleFileUpdate = (content: string) => {
@@ -174,7 +172,8 @@ class Post extends React.Component<PostProps, PostViewState> {
             onClick={this.handlePlus}
           />
           <span className="file-label">
-            {fileName && isMarkdown(fileName) && <MarkdownIcon/>}
+            {/* markit 付箋はファイル名と同じく Markdown マークも出さない */}
+            {fileName !== null && this.state.markdown && <MarkdownIcon/>}
             <span className="file-name" title={fileName ?? undefined}>
               {fileName}
             </span>

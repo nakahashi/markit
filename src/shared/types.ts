@@ -20,4 +20,6 @@ export interface PostInit {
   autoResize: boolean;
   // ヘッダーに表示するファイル名。markit 付箋では表示しないので null
   fileName: string | null;
+  // Markdown のファイルか。markit 付箋はファイル名を渡さないので、別に渡す
+  markdown: boolean;
 }

@@ -243,7 +243,8 @@ export default class PostManager {
       return {
         content: readPost(instance.path) ?? '',
         autoResize: instance.autoResize,
-        fileName: isMarkitPost(file) ? null : file
+        fileName: isMarkitPost(file) ? null : file,
+        markdown: isMarkdown(file)
       };
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
@@ -409,20 +410,25 @@ function closeAll() {
   closing.forEach((window) => window.close());
 }
 
-// markit 付箋（アプリで新規に作った付箋）の名前か。以前の版で作った post_000.txt なども含める。
+// markit 付箋（アプリで新規に作った付箋）の名前か。以前の版で作った post_0.txt や post_000.txt なども含める。
 // 作ったかどうかは記録していないので、外から置いたファイルでもこの名前なら markit 付箋として扱う
 function isMarkitPost(file: string): boolean {
-  return /^post_\d+\.txt$/.test(file);
+  return /^post_\d+\.(md|txt)$/.test(file);
 }
 
-// post_0.txt, post_1.txt … のうち、空いている最小の番号のファイル名を返す（番号に上限はない）
+// Markdown のファイル名か（編集していないあいだはプレビューで表示する）
+function isMarkdown(file: string): boolean {
+  return /\.(md|markdown)$/i.test(file);
+}
+
+// post_0.md, post_1.md … のうち、空いている最小の番号のファイル名を返す（番号に上限はない）。
+// 以前の版で作った post_<番号>.txt がある番号も使わない（同じ番号の付箋が 2 つあると紛らわしいため）
 function getNewFullPath(folder: string): string {
   const files = new Set(fs.readdirSync(folder));
 
   for (let i = 0; ; i++) {
-    const candidate = `post_${i}.txt`;
-    if (!files.has(candidate)) {
-      return path.join(folder, candidate);
+    if (!files.has(`post_${i}.md`) && !files.has(`post_${i}.txt`)) {
+      return path.join(folder, `post_${i}.md`);
     }
   }
 }

@@ -248,7 +248,9 @@ test('+ボタンで新しい付箋が追加されること', async ({app, post, 
   await post.locator('.fa-plus').click();
   await newWindow;
 
-  expect(fs.existsSync(path.join(postsDir, 'post_1.txt'))).toBe(true);
+  // 新しい付箋は Markdown のファイルで作る。post_0.txt がある番号 0 は使わない
+  expect(fs.existsSync(path.join(postsDir, 'post_1.md'))).toBe(true);
+  expect(fs.existsSync(path.join(postsDir, 'post_0.md'))).toBe(false);
   await expect.poll(() => windowCount(app)).toBe(2);
   // フォルダ監視の 'add' が遅れて届いても二重に開かないこと
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -285,6 +287,20 @@ test.describe('同じ名前の付箋を続けて消したとき', () => {
   });
 });
 
+test('新しく作った付箋は Markdown のプレビューで表示し、ファイル名と Markdown マークは出さないこと', async ({app, post, postsDir}) => {
+  const newWindow = app.waitForEvent('window');
+  await post.locator('.fa-plus').click();
+  const added = await newWindow;
+
+  const editor = added.locator('#editor');
+  await editor.fill('# 見出し');
+  await editor.blur();
+  await expect(added.locator('.preview h1')).toHaveText('見出し');
+  await expect(added.locator('.file-name')).toHaveText('');
+  await expect(added.locator('.markdown-icon')).toHaveCount(0);
+  await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_1.md'), 'utf8')).toBe('# 見出し');
+});
+
 test('空の付箋は .trash に記録しないこと', async ({app, post, postsDir}) => {
   const newWindow = app.waitForEvent('window');
   await post.locator('.fa-plus').click();
@@ -293,7 +309,7 @@ test('空の付箋は .trash に記録しないこと', async ({app, post, posts
 
   await added.locator('.fa-remove').click();
   await expect.poll(() => windowCount(app)).toBe(1);
-  expect(fs.existsSync(path.join(postsDir, 'post_1.txt'))).toBe(false);
+  expect(fs.existsSync(path.join(postsDir, 'post_1.md'))).toBe(false);
   expect(fs.existsSync(path.join(postsDir, '.trash'))).toBe(false);
 });
 
@@ -334,7 +350,7 @@ test.describe('状態の保存', () => {
 
     await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
 
-    // post_0.txt を × で消してから新しい付箋を作ると、空いた post_0.txt が使われる
+    // post_0.txt を × で消してから新しい付箋を作ると、空いた番号 0 の post_0.md が使われる
     const post0 = await findPost(app, 'a');
     await post0.locator('.fa-remove').click();
     await expect.poll(() => windowCount(app)).toBe(1);
@@ -349,8 +365,8 @@ test.describe('状態の保存', () => {
     await app.close();
 
     const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
-    expect(Object.keys(status.posts).toSorted()).toEqual(['post_0.txt', 'post_1.txt']);
-    expect(status.posts['post_0.txt'].bounds.width).not.toBe(260);
+    expect(Object.keys(status.posts).toSorted()).toEqual(['post_0.md', 'post_1.txt']);
+    expect(status.posts['post_0.md'].bounds.width).not.toBe(260);
   });
 });
 
@@ -513,14 +529,16 @@ test.describe('表示の上限', () => {
 });
 
 test.describe('新しい付箋のファイル名', () => {
-  test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b', 'post_3.txt': 'd'}});
+  // 以前の版の .txt と今の .md が混ざっていても、どちらかがある番号は使わない
+  test.use({initialPosts: {'post_0.txt': 'a', 'post_1.md': 'b', 'post_3.md': 'd'}});
 
   test('空いている最小の番号を使うこと', async ({app, post, postsDir}) => {
     await expect.poll(() => windowCount(app)).toBe(3);
     await post.locator('.fa-plus').click();
 
     await expect.poll(() => windowCount(app)).toBe(4);
-    expect(fs.existsSync(path.join(postsDir, 'post_2.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(postsDir, 'post_2.md'))).toBe(true);
+    expect(fs.existsSync(path.join(postsDir, 'post_0.md'))).toBe(false);
   });
 });
 
