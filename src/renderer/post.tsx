@@ -1,6 +1,6 @@
 import React, {type ChangeEvent, type FocusEvent, type MouseEvent} from 'react';
 import {createRoot} from 'react-dom/client';
-import Markdown from 'react-markdown';
+import Markdown, {type Components} from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
@@ -33,6 +33,29 @@ interface PostViewState {
 
 const REMARK_PLUGINS = [remarkGfm];
 
+// ウィンドウにフォーカスが来てから、この時間内に押したクリックはフォーカスのためのクリックとみなす（ミリ秒）
+const ACTIVATION_CLICK_MS = 100;
+
+// チェックリストの行頭（リストの記号とチェックボックス）。[ ] / [x] の中の 1 文字を書き換える
+const TASK_MARKER = /^(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]/;
+
+// content の offset から始まるリスト項目のチェックを付け外しした内容を返す。チェックリストでなければ null
+function toggleTask(content: string, offset: number): string | null {
+  const match = TASK_MARKER.exec(content.slice(offset));
+  if (!match) {
+    return null;
+  }
+  const at = offset + match[0].length - 2;
+  return content.slice(0, at) + (match[1] === ' ' ? 'x' : ' ') + content.slice(at + 1);
+}
+
+// チェックボックスを押せるようにし、リスト項目には元の Markdown のどこから始まるかを持たせる
+const MARKDOWN_COMPONENTS: Components = {
+  li: ({node, ...props}) => <li {...props} data-offset={node?.position?.start.offset}/>,
+  // GFM で出る input はチェックリストのチェックボックスだけ。disabled を外して押せるようにする
+  input: ({node: _node, disabled: _disabled, ...props}) => <input {...props} readOnly/>,
+};
+
 const TEXTAREA_STYLE = {
   hidden: { overflow: 'hidden' },
   auto: { overflow: 'auto' },
@@ -40,6 +63,10 @@ const TEXTAREA_STYLE = {
 
 class Post extends React.Component<PostProps, PostViewState> {
   private height = 0;
+  // ウィンドウにフォーカスが来た時刻（event.timeStamp）
+  #focusedAt = -Infinity;
+  // プレビューで押したクリックが、ウィンドウにフォーカスを移すためのものか
+  #activationClick = false;
 
   state: PostViewState = {
     content: '',
@@ -64,6 +91,9 @@ class Post extends React.Component<PostProps, PostViewState> {
     markit.onContentChanged(this.handleFileUpdate);
 
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('focus', (event) => {
+      this.#focusedAt = event.timeStamp;
+    });
     this.height = window.innerHeight;
     markit.show();
   }
@@ -120,10 +150,17 @@ class Post extends React.Component<PostProps, PostViewState> {
     this.setState(this.createStateByDiff({ editing: false }));
   }
 
+  // フォーカスのないウィンドウをクリックしたときは、フォーカスが移るだけにする。
+  // OS によって、フォーカスが移るのがマウスを押す前のことも後のこともあるので、両方を見る
+  handlePreviewMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    this.#activationClick = !document.hasFocus() || event.timeStamp - this.#focusedAt < ACTIVATION_CLICK_MS;
+  }
+
   handlePreviewClick = (event: MouseEvent<HTMLDivElement>) => {
     // リンクは付箋の中では開かず、ブラウザで開くようメインプロセスに頼む。編集には戻らない。
     // 開けないリンク（file: など）は href が空になっているので、そのままだと付箋を読み込み直してしまう
-    const link = event.target instanceof Element ? event.target.closest('a') : null;
+    const target = event.target instanceof Element ? event.target : null;
+    const link = target?.closest('a');
     if (link) {
       event.preventDefault();
       if (link.getAttribute('href')) {
@@ -131,11 +168,36 @@ class Post extends React.Component<PostProps, PostViewState> {
       }
       return;
     }
+    // フォーカスを移すためのクリックでは、編集にもチェックの付け外しにもしない
+    if (this.#activationClick) {
+      event.preventDefault();
+      return;
+    }
+    // チェックボックスは編集に戻らず、ファイルの [ ] / [x] を書き換えて保存する
+    if (target instanceof HTMLInputElement && target.type === 'checkbox') {
+      // 表示は書き換えた内容から描き直すので、ここでは切り替えない
+      event.preventDefault();
+      this.toggleTask(target);
+      return;
+    }
     // 文字を選んでコピーしようとしているときも、編集には戻らない
     if (window.getSelection()?.toString()) {
       return;
     }
     this.setState(this.createStateByDiff({ editing: true }));
+  }
+
+  toggleTask(checkbox: HTMLInputElement) {
+    const offset = Number(checkbox.closest('li')?.dataset.offset);
+    if (!Number.isInteger(offset)) {
+      return;
+    }
+    const content = toggleTask(this.state.content, offset);
+    if (content === null) {
+      return;
+    }
+    this.setState(this.createStateByDiff({ content }));
+    markit.save(content);
   }
 
   handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
@@ -191,8 +253,8 @@ class Post extends React.Component<PostProps, PostViewState> {
             onBlur={this.handleBlur}
           />
           {this.showsPreview && (
-            <div className="preview" onClick={this.handlePreviewClick}>
-              <Markdown remarkPlugins={REMARK_PLUGINS}>{this.state.content}</Markdown>
+            <div className="preview" onMouseDown={this.handlePreviewMouseDown} onClick={this.handlePreviewClick}>
+              <Markdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>{this.state.content}</Markdown>
             </div>
           )}
         </div>

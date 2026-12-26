@@ -129,14 +129,47 @@ test.describe('Markdown のプレビュー', () => {
 });
 
 test.describe('Markdown のプレビューのチェックリスト', () => {
+  test.use({initialPosts: {'todo.md': '- [ ] やること\n- [x] 済んだこと\n  1. [ ] 入れ子\n\n> * [X] 引用の中'}});
+
+  test('チェックボックスを押すと、編集に戻らずファイルの [ ] / [x] を書き換えること', async ({post, postsDir}) => {
+    const file = path.join(postsDir, 'todo.md');
+    const checkboxes = post.locator('.preview input[type="checkbox"]');
+    await expect(checkboxes).toHaveCount(4);
+
+    await checkboxes.nth(0).click();
+    await expect(checkboxes.nth(0)).toBeChecked();
+    await expect.poll(() => fs.readFileSync(file, 'utf8'))
+      .toBe('- [x] やること\n- [x] 済んだこと\n  1. [ ] 入れ子\n\n> * [X] 引用の中');
+
+    await checkboxes.nth(1).click();
+    await checkboxes.nth(2).click();
+    await checkboxes.nth(3).click();
+    await expect.poll(() => fs.readFileSync(file, 'utf8'))
+      .toBe('- [x] やること\n- [ ] 済んだこと\n  1. [x] 入れ子\n\n> * [ ] 引用の中');
+
+    await expect(post.locator('.preview')).toBeVisible();
+    await expect(post.locator('#editor')).toBeHidden();
+  });
+});
+
+test.describe('フォーカスのない Markdown の付箋', () => {
   test.use({initialPosts: {'todo.md': '- [ ] やること'}});
 
-  test('チェックボックスを押しても切り替えず、編集に戻ること', async ({post, postsDir}) => {
+  test('プレビューをクリックしても、編集にもチェックの付け外しにもしないこと', async ({post, postsDir}) => {
     const checkbox = post.locator('.preview input[type="checkbox"]');
-    await expect(checkbox).not.toBeChecked();
-    await checkbox.click({force: true});
+    await expect(checkbox).toBeVisible();
+    // 付箋のウィンドウからフォーカスを外した状態にする
+    await post.locator('body').evaluate((el) => {
+      Object.defineProperty(el.ownerDocument, 'hasFocus', {value: () => false, configurable: true});
+    });
 
-    await expect(post.locator('#editor')).toBeFocused();
+    // チェックボックスの横の文字と、チェックボックスを押す
+    await post.locator('.preview li').click({position: {x: 60, y: 5}});
+    await checkbox.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    await expect(post.locator('.preview')).toBeVisible();
+    await expect(checkbox).not.toBeChecked();
     expect(fs.readFileSync(path.join(postsDir, 'todo.md'), 'utf8')).toBe('- [ ] やること');
   });
 });
