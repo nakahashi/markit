@@ -152,6 +152,91 @@ test.describe('Markdown のプレビューのチェックリスト', () => {
   });
 });
 
+// プレビューから編集に戻り、内容を content にしてカーソルを末尾に置く
+async function editList(post: Page, content: string) {
+  await post.locator('.preview li').first().click();
+  const editor = post.locator('#editor');
+  await editor.fill(content);
+  await editor.press('Meta+ArrowDown');
+  return editor;
+}
+
+test.describe('Markdown の入力欄のリスト', () => {
+  test.use({initialPosts: {'list.md': '- a'}});
+
+  test('箇条書きで Enter を押すと次の行も同じ記号で始まり、空の項目で押すとリストを終えること', async ({post}) => {
+    const editor = await editList(post, '- a');
+    await editor.press('Enter');
+    await editor.pressSequentially('b');
+    await expect(editor).toHaveValue('- a\n- b');
+
+    await editor.press('Enter');
+    await editor.press('Enter');
+    await editor.pressSequentially('c');
+    await expect(editor).toHaveValue('- a\n- b\nc');
+  });
+
+  test('番号付きリストは番号を増やし、チェックリストはチェックなしで続けること', async ({post}) => {
+    const editor = await editList(post, '  1. [x] a');
+    await editor.press('Enter');
+    await editor.pressSequentially('b');
+    await expect(editor).toHaveValue('  1. [x] a\n  2. [ ] b');
+  });
+
+  test('項目の途中で押すと、後ろの文字を次の項目に移すこと', async ({post}) => {
+    const editor = await editList(post, '* ab');
+    await editor.press('ArrowLeft');
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('* a\n* b');
+  });
+
+  test('Shift+Enter では普通の改行になり、続けた記号は取り消せること', async ({post}) => {
+    const editor = await editList(post, '- a');
+    await editor.press('Shift+Enter');
+    await expect(editor).toHaveValue('- a\n');
+
+    await editor.press('Backspace');
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('- a\n- ');
+    await editor.press('Meta+z');
+    await expect(editor).toHaveValue('- a');
+  });
+});
+
+test.describe('Markdown の入力欄のコードブロック', () => {
+  test.use({initialPosts: {'code.md': '- a'}});
+
+  test('閉じていないコードブロックの開きで Enter を押すと、閉じを足して中の行にカーソルを置くこと', async ({post}) => {
+    const editor = await editList(post, '- a\n\n```js');
+    await editor.press('Enter');
+    await editor.pressSequentially('x');
+    await expect(editor).toHaveValue('- a\n\n```js\nx\n```');
+
+    await editor.fill('  ~~~~');
+    await editor.press('Meta+ArrowDown');
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('  ~~~~\n\n  ~~~~');
+  });
+
+  test('閉じの行や、閉じのあるコードブロックの開きで押しても、閉じを足さないこと', async ({post}) => {
+    const editor = await editList(post, '```\ncode\n```');
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('```\ncode\n```\n');
+
+    await editor.fill('```\n```');
+    await editor.press('Meta+ArrowUp');
+    await editor.press('Meta+ArrowRight');
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('```\n\n```');
+  });
+
+  test('コードブロックの中では、リストを続けないこと', async ({post}) => {
+    const editor = await editList(post, '```\n- a');
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('```\n- a\n');
+  });
+});
+
 test.describe('フォーカスのない Markdown の付箋', () => {
   test.use({initialPosts: {'todo.md': '- [ ] やること'}});
 
@@ -230,6 +315,13 @@ test.describe('Markdown ではないファイルの付箋', () => {
     await expect(post.locator('#editor')).toHaveValue('# not heading');
     await expect(post.locator('#editor')).toBeVisible();
     await expect(post.locator('.preview')).toHaveCount(0);
+  });
+
+  test('リストの項目で Enter を押しても、記号を続けないこと', async ({post}) => {
+    const editor = post.locator('#editor');
+    await editor.fill('- a');
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('- a\n');
   });
 });
 
