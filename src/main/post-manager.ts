@@ -248,7 +248,8 @@ export default class PostManager {
         content: readPost(instance.path) ?? '',
         autoResize: instance.autoResize,
         fileName: isMarkitPost(file) ? null : file,
-        markdown: isMarkdown(file)
+        markdown: isMarkdown(file),
+        text: isText(file)
       };
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
@@ -493,6 +494,11 @@ function isMarkitPost(file: string): boolean {
 // Markdown のファイル名か（編集していないあいだはプレビューで表示する）
 function isMarkdown(file: string): boolean {
   return /\.(md|markdown)$/i.test(file);
+}
+
+// テキストファイルの名前か（ヘッダーにテキストのマークを出す）
+function isText(file: string): boolean {
+  return /\.txt$/i.test(file);
 }
 
 // post_0.<拡張子>, post_1.<拡張子> … のうち、空いている最小の番号のファイル名を返す（番号に上限はない）。

@@ -81,15 +81,18 @@ $color-yellow-editor: #FDFCC1;
   color: $color-file-name;
 }
 
-.markdown-icon {
+.markdown-icon, .text-icon {
   // ファイル名が長くてもアイコンは縮めない
   flex-shrink: 0;
   width: 16px;
   height: 10px;
-  margin-right: 4px;
 }
 
 .file-name {
+  // マークとのあいだを空ける。markit 付箋はファイル名が空なので、マークだけを中央に置く
+  &:not(:empty) {
+    margin-left: 4px;
+  }
   // 収まらないときは後ろを ... で省略する
   min-width: 0;
   overflow: hidden;

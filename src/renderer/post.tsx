@@ -23,12 +23,24 @@ function MarkdownIcon() {
   );
 }
 
+// テキストファイルのマーク。Markdown マークと同じ枠の中に「TXT」と書く。色は文字色に合わせる
+function TextIcon() {
+  return (
+    <svg className="text-icon" viewBox="0 0 208 128" role="img" aria-label="Text">
+      <rect width="198" height="118" x="5" y="5" ry="10" fill="none" stroke="currentColor" strokeWidth="10"/>
+      <path d="M30 39h40M50 39v59M88 30l32 68M120 30l-32 68M138 39h40M158 39v59" fill="none" stroke="currentColor" strokeWidth="18"/>
+    </svg>
+  );
+}
+
 interface PostViewState {
   content: string;
   autoResize: boolean;
   fileName: string | null;
   // Markdown のファイルか。ヘッダーのファイル名の前に Markdown マークを出し、編集していないあいだはプレビューで表示する
   markdown: boolean;
+  // テキストファイル（.txt）か。ヘッダーのファイル名の前にテキストのマークを出す
+  text: boolean;
   // 入力欄で編集しているか。Markdown のファイルでは、編集していないあいだプレビューを表示する
   editing: boolean;
 }
@@ -163,6 +175,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     autoResize: false,
     fileName: null,
     markdown: false,
+    text: false,
     editing: false,
   };
 
@@ -176,8 +189,8 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
-    const {content, autoResize, fileName, markdown} = await markit.init();
-    this.setState({ content, autoResize, fileName, markdown });
+    const {content, autoResize, fileName, markdown, text} = await markit.init();
+    this.setState({ content, autoResize, fileName, markdown, text });
     markit.onContentChanged(this.handleFileUpdate);
 
     window.addEventListener('resize', this.handleResize);
@@ -352,8 +365,9 @@ class Post extends React.Component<PostProps, PostViewState> {
             onClick={this.handlePlus}
           />
           <span className="file-label">
-            {/* markit 付箋はファイル名と同じく Markdown マークも出さない */}
-            {fileName !== null && this.state.markdown && <MarkdownIcon/>}
+            {/* markit 付箋はファイル名を出さず、マークだけを出す */}
+            {this.state.markdown && <MarkdownIcon/>}
+            {this.state.text && <TextIcon/>}
             <span className="file-name" title={fileName ?? undefined}>
               {fileName}
             </span>

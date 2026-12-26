@@ -22,4 +22,6 @@ export interface PostInit {
   fileName: string | null;
   // Markdown のファイルか。markit 付箋はファイル名を渡さないので、別に渡す
   markdown: boolean;
+  // テキストファイル（.txt）か。ヘッダーのファイル名の前にテキストのマークを出す
+  text: boolean;
 }

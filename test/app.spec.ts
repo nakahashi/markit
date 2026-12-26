@@ -68,8 +68,11 @@ test.describe('付箋になるファイルの判定', () => {
   });
 });
 
-test('markit 付箋のヘッダーにはファイル名を表示しないこと', async ({post}) => {
+test('markit 付箋のヘッダーにはファイル名を表示せず、マークだけを表示すること', async ({post}) => {
   await expect(post.locator('.file-name')).toHaveText('');
+  // post_0.txt なのでテキストのマークを出す
+  await expect(post.locator('.text-icon')).toBeVisible();
+  await expect(post.locator('.markdown-icon')).toHaveCount(0);
 });
 
 test.describe('外から置いたファイルの付箋', () => {
@@ -81,6 +84,7 @@ test.describe('外から置いたファイルの付箋', () => {
 
   test('Markdown のファイルならファイル名の前に Markdown マークを表示すること', async ({post}) => {
     await expect(post.locator('.markdown-icon')).toBeVisible();
+    await expect(post.locator('.text-icon')).toHaveCount(0);
   });
 });
 
@@ -326,6 +330,10 @@ test.describe('Markdown ではないファイルの付箋', () => {
     await expect(post.locator('.markdown-icon')).toHaveCount(0);
   });
 
+  test('テキストファイルならファイル名の前にテキストのマークを表示すること', async ({post}) => {
+    await expect(post.locator('.text-icon')).toBeVisible();
+  });
+
   test('# で始まる内容でもプレビューせず、テキストのまま表示すること', async ({post, postsDir}) => {
     fs.writeFileSync(path.join(postsDir, 'memo.txt'), '# not heading');
     await expect(post.locator('#editor')).toHaveValue('# not heading');
@@ -502,7 +510,7 @@ test.describe('アーカイブ', () => {
   });
 });
 
-test('新しく作った付箋は Markdown のプレビューで表示し、ファイル名と Markdown マークは出さないこと', async ({app, post, postsDir}) => {
+test('新しく作った付箋は Markdown のプレビューで表示し、ファイル名は出さずに Markdown マークだけを出すこと', async ({app, post, postsDir}) => {
   const newWindow = app.waitForEvent('window');
   await post.locator('.fa-plus').click();
   const added = await newWindow;
@@ -512,7 +520,7 @@ test('新しく作った付箋は Markdown のプレビューで表示し、フ�
   await editor.blur();
   await expect(added.locator('.preview h1')).toHaveText('見出し');
   await expect(added.locator('.file-name')).toHaveText('');
-  await expect(added.locator('.markdown-icon')).toHaveCount(0);
+  await expect(added.locator('.markdown-icon')).toBeVisible();
   await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_1.md'), 'utf8')).toBe('# 見出し');
 });
 
