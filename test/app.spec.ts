@@ -450,8 +450,8 @@ test.describe('削除', () => {
   });
 
   for (const [button, response, removed] of [['削除', 0, true], ['キャンセル', 1, false]] as const) {
-    test(`メニューの「完全に削除」は Option+Shift+Cmd+D で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
-      expect(await menuAccelerator(app, '完全に削除')).toBe('Alt+Shift+Cmd+D');
+    test(`メニューの「完全に削除」は Cmd+W で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
+      expect(await menuAccelerator(app, '完全に削除')).toBe('Cmd+W');
       await app.evaluate(({dialog}, answer) => {
         const messages: string[] = [];
         Reflect.set(globalThis, 'messages', messages);
@@ -470,6 +470,68 @@ test.describe('削除', () => {
       expect(fs.readdirSync(trashDir)).toEqual([]);
     });
   }
+
+  test.describe('今後はこのダイアログを表示しない', () => {
+    test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b', 'post_2.txt': 'c'}});
+
+    // 確認ダイアログを差し替え、出たメッセージを記録して、チェックボックスを付けて answer のボタンを選んだことにする
+    const stubDialog = (app: ElectronApplication, answer: number) => app.evaluate(({dialog}, response) => {
+      const messages: string[] = [];
+      Reflect.set(globalThis, 'messages', messages);
+      Object.assign(dialog, {showMessageBox: (_window: unknown, options: Electron.MessageBoxOptions) => {
+        messages.push(`${options.message} [${options.checkboxLabel}]`);
+        return Promise.resolve({response, checkboxChecked: true});
+      }});
+    }, answer);
+    const messages = (app: ElectronApplication) => app.evaluate(() => Reflect.get(globalThis, 'messages'));
+    const message = (file: string) => `「${file}」を完全に削除しますか？ [今後はこのダイアログを表示しない]`;
+    const deletePost = async (app: ElectronApplication, content: string) => {
+      await focusPost(app, await findPost(app, content));
+      await clickMenu(app, '完全に削除');
+    };
+
+    test('付けて「削除」を選ぶと、以後は確認せずに消し、次回起動時も確認しないこと', async ({launch, postsDir}, testInfo) => {
+      let app = await launch();
+      await expect.poll(() => shownContents(app)).toEqual(['a', 'b', 'c']);
+      await stubDialog(app, 0);
+      await deletePost(app, 'a');
+      await expect.poll(() => messages(app)).toEqual([message('post_0.txt')]);
+      await expect.poll(() => windowCount(app)).toBe(2);
+
+      await deletePost(app, 'b');
+      await expect.poll(() => windowCount(app)).toBe(1);
+      expect(fs.existsSync(path.join(postsDir, 'post_1.txt'))).toBe(false);
+      expect(await messages(app)).toEqual([message('post_0.txt')]);
+      await app.close();
+
+      const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+      expect(status.confirmPermanentDelete).toBe(false);
+
+      app = await launch();
+      await expect.poll(() => shownContents(app)).toEqual(['c']);
+      await stubDialog(app, 0);
+      await deletePost(app, 'c');
+      await expect.poll(() => windowCount(app)).toBe(0);
+      expect(fs.existsSync(path.join(postsDir, 'post_2.txt'))).toBe(false);
+      expect(await messages(app)).toEqual([]);
+      await app.close();
+    });
+
+    test('付けても「キャンセル」を選んだときは、次も確認すること', async ({launch}, testInfo) => {
+      const app = await launch();
+      await expect.poll(() => shownContents(app)).toEqual(['a', 'b', 'c']);
+      await stubDialog(app, 1);
+      await deletePost(app, 'a');
+      await expect.poll(() => messages(app)).toEqual([message('post_0.txt')]);
+      await deletePost(app, 'a');
+      await expect.poll(() => messages(app)).toEqual([message('post_0.txt'), message('post_0.txt')]);
+      expect(await windowCount(app)).toBe(3);
+      await app.close();
+
+      const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+      expect(status.confirmPermanentDelete).toBe(true);
+    });
+  });
 });
 
 test.describe('アーカイブ', () => {

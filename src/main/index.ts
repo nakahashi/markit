@@ -37,7 +37,8 @@ app.on('ready', () => {
   const status: AppStatus = {
     posts: savedFolder ? saved.posts ?? {} : {},
     folder: savedFolder ?? defaultFolder(),
-    maxPosts: isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS
+    maxPosts: isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS,
+    confirmPermanentDelete: saved.confirmPermanentDelete !== false
   };
 
   postManager.onWaitingChange = updateMenu;
@@ -172,7 +173,7 @@ function createMenu() {
         { type: 'separator' },
         { label: '削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.trash(w)) },
         { label: 'アーカイブ', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.archive(w)) },
-        { label: '完全に削除', accelerator: 'Alt+Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.deletePermanently(w)) }
+        { label: '完全に削除', accelerator: 'Cmd+W', click: () => withFocusedPost((w) => postManager.deletePermanently(w)) }
       ]
     },
     {

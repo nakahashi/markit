@@ -25,6 +25,7 @@ export default class PostManager {
   onWaitingChange: () => void = () => {};
   #all: Record<string, Instance> = {};
   #maxPosts = 0;
+  #confirmPermanentDelete = true;
   // 上限を超えたため開いていない付箋ファイル（フルパス）
   #waiting: string[] = [];
   #stopped = false;
@@ -37,6 +38,7 @@ export default class PostManager {
 
     this.folder = status.folder;
     this.#maxPosts = status.maxPosts;
+    this.#confirmPermanentDelete = status.confirmPermanentDelete;
     this.#all = all;
     ensureFolder(this.folder);
 
@@ -84,7 +86,7 @@ export default class PostManager {
       }
     }
 
-    return {folder: this.folder, maxPosts: this.#maxPosts, posts};
+    return {folder: this.folder, maxPosts: this.#maxPosts, confirmPermanentDelete: this.#confirmPermanentDelete, posts};
   }
 
   // 表示している付箋が上限に達しているか
@@ -332,19 +334,26 @@ export default class PostManager {
     window.close();
   }
 
-  // 確認してから付箋ファイルを削除して付箋を閉じる。ゴミ箱を通さないので戻せない
+  // 確認してから付箋ファイルを削除して付箋を閉じる。ゴミ箱を通さないので戻せない。
+  // 確認で「今後はこのダイアログを表示しない」を付けて削除したら、以後は確認しない
   async deletePermanently(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
-    const {response} = await dialog.showMessageBox(window, {
-      type: 'warning',
-      message: `「${path.basename(instance.path)}」を完全に削除しますか？`,
-      detail: 'ゴミ箱には移さないので、元に戻せません。',
-      buttons: ['削除', 'キャンセル'],
-      defaultId: 1,
-      cancelId: 1
-    });
-    if (response !== 0 || window.isDestroyed()) {
-      return;
+    if (this.#confirmPermanentDelete) {
+      const {response, checkboxChecked} = await dialog.showMessageBox(window, {
+        type: 'warning',
+        message: `「${path.basename(instance.path)}」を完全に削除しますか？`,
+        detail: 'ゴミ箱には移さないので、元に戻せません。',
+        buttons: ['削除', 'キャンセル'],
+        defaultId: 1,
+        cancelId: 1,
+        checkboxLabel: '今後はこのダイアログを表示しない'
+      });
+      if (response !== 0 || window.isDestroyed()) {
+        return;
+      }
+      if (checkboxChecked) {
+        this.#confirmPermanentDelete = false;
+      }
     }
     delete instance.draft;
     fs.rmSync(instance.path, {force: true});

@@ -11,6 +11,8 @@ export interface AppStatus {
   folder: string;
   // 同時に表示する付箋の上限
   maxPosts: number;
+  // 完全に削除するときに確認ダイアログを出すか（「今後はこのダイアログを表示しない」で false になる）
+  confirmPermanentDelete: boolean;
   posts: Record<string, PostState>;
 }
 
