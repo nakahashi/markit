@@ -1,6 +1,5 @@
-import {useCallback, useEffect, useState, type ChangeEvent, type FormEvent} from 'react';
+import {useCallback, useEffect, useState, type ChangeEvent} from 'react';
 import {createRoot} from 'react-dom/client';
-import '../../vendor/bootstrap/css/bootstrap.min.css';
 import './settings.scss';
 import type {Settings} from '../shared/types';
 
@@ -9,10 +8,11 @@ const markitSettings = window.markitSettings;
 
 const selectFolder = () => markitSettings.selectFolder();
 const openFolder = () => markitSettings.openFolder();
-// Enter で送信してページを読み込み直さないようにする
-const preventSubmit = (e: FormEvent) => e.preventDefault();
+// フォルダを開くボタンの名前は OS のファイルマネージャーに合わせる
+const openFolderLabel = navigator.userAgent.includes('Mac') ? 'Finder で表示' : 'エクスプローラーで表示';
 
-// 設定の画面。変更はその場でメインプロセスへ送って反映する（保存ボタンはない）
+// 設定の画面。macOS のシステム設定のように、角丸のグループの中に「項目名 … 操作」の行を並べる。
+// 変更はその場でメインプロセスへ送って反映する（保存ボタンはない）
 function SettingsView() {
   const [settings, setSettings] = useState<Settings | null>(null);
 
@@ -32,30 +32,43 @@ function SettingsView() {
   }
 
   return (
-    <form className="settings" onSubmit={preventSubmit}>
-      <div className="form-group">
-        <label>付箋フォルダ</label>
-        <div className="folder" id="folder" title={settings.folder}>{settings.folder}</div>
-        <button type="button" className="btn btn-default btn-sm" id="select-folder" onClick={selectFolder}>
-          変更...
-        </button>
-        {' '}
-        <button type="button" className="btn btn-default btn-sm" id="open-folder" onClick={openFolder}>
-          開く
-        </button>
-      </div>
-      <div className="checkbox">
-        <label>
-          <input
-            type="checkbox"
-            id="confirm-permanent-delete"
-            checked={settings.confirmPermanentDelete}
-            onChange={changeConfirm}
-          />
-          完全に削除するときに確認ダイアログを表示する
+    <main className="settings">
+      <section className="group">
+        <div className="row row-folder">
+          <div className="row-label">
+            <span>付箋フォルダ</span>
+            <span className="folder" id="folder" title={settings.folder}>{settings.folder}</span>
+          </div>
+          <div className="row-control">
+            <button type="button" className="button" id="open-folder" onClick={openFolder}>
+              {openFolderLabel}
+            </button>
+            <button type="button" className="button" id="select-folder" onClick={selectFolder}>
+              変更...
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="group">
+        <label className="row" htmlFor="confirm-permanent-delete">
+          <div className="row-label">
+            <span>完全に削除するときに確認する</span>
+            <span className="description">オフにすると、確認のダイアログを出さずにすぐ削除します</span>
+          </div>
+          <div className="row-control">
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              id="confirm-permanent-delete"
+              checked={settings.confirmPermanentDelete}
+              onChange={changeConfirm}
+            />
+          </div>
         </label>
-      </div>
-    </form>
+      </section>
+    </main>
   );
 }
 

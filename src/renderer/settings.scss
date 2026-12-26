@@ -1,22 +1,168 @@
+// macOS のシステム設定に寄せた見た目。色はライト・ダークの両方を用意する
+:root {
+  color-scheme: light dark;
+  --bg: #ececec;
+  --group-bg: rgba(255, 255, 255, 0.75);
+  --group-border: rgba(0, 0, 0, 0.08);
+  --separator: rgba(0, 0, 0, 0.08);
+  --text: rgba(0, 0, 0, 0.85);
+  --text-secondary: rgba(0, 0, 0, 0.5);
+  --button-bg: #fff;
+  --button-bg-active: #f0f0f0;
+  --button-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 0.5px 1.5px rgba(0, 0, 0, 0.12);
+  --switch-off: rgba(0, 0, 0, 0.09);
+  --switch-off-border: rgba(0, 0, 0, 0.06);
+  --accent: #007aff;
+  --focus-ring: rgba(0, 122, 255, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e1e;
+    --group-bg: rgba(255, 255, 255, 0.04);
+    --group-border: rgba(255, 255, 255, 0.07);
+    --separator: rgba(255, 255, 255, 0.08);
+    --text: rgba(255, 255, 255, 0.85);
+    --text-secondary: rgba(255, 255, 255, 0.5);
+    --button-bg: rgba(255, 255, 255, 0.16);
+    --button-bg-active: rgba(255, 255, 255, 0.24);
+    --button-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.4), inset 0 0.5px 0 rgba(255, 255, 255, 0.08);
+    --switch-off: rgba(255, 255, 255, 0.14);
+    --switch-off-border: rgba(255, 255, 255, 0.04);
+    --accent: #0a84ff;
+    --focus-ring: rgba(10, 132, 255, 0.6);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
+  font-size: 13px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  cursor: default;
   -webkit-user-select: none;
   user-select: none;
 }
 
 .settings {
-  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+.group {
+  border: 0.5px solid var(--group-border);
+  border-radius: 10px;
+  background-color: var(--group-bg);
+
+  // グループの中に行が並ぶときは間に区切り線を入れる（左右は少し空ける）
+  > .row + .row {
+    border-top: 0.5px solid var(--separator);
+  }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 40px;
+  padding: 9px 12px;
+}
+
+.row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.row-control {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.description {
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 // 長いパスは折り返して全部見せる（ドラッグで選択してコピーできるようにする）
 .folder {
-  margin-bottom: 8px;
-  padding: 4px 8px;
-  border: 1px solid #ddd;
-  border-radius: 3px;
-  background-color: #f7f7f7;
-  font-size: 12px;
+  color: var(--text-secondary);
+  font-size: 11px;
   word-break: break-all;
+  cursor: text;
   -webkit-user-select: text;
   user-select: text;
+}
+
+// macOS の標準のプッシュボタン
+.button {
+  padding: 3px 10px;
+  border: none;
+  border-radius: 5px;
+  background-color: var(--button-bg);
+  box-shadow: var(--button-shadow);
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+
+  &:active {
+    background-color: var(--button-bg-active);
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 0;
+  }
+}
+
+// チェックボックスを macOS のスイッチの見た目にする
+.switch {
+  appearance: none;
+  position: relative;
+  width: 26px;
+  height: 15px;
+  margin: 0;
+  border: 0.5px solid var(--switch-off-border);
+  border-radius: 8px;
+  background-color: var(--switch-off);
+  transition: background-color 0.2s ease;
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 0.5px;
+    left: 0.5px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background-color: #fff;
+    box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.2);
+    transition: transform 0.2s ease;
+  }
+
+  &:checked {
+    border-color: transparent;
+    background-color: var(--accent);
+
+    &::before {
+      transform: translateX(11px);
+    }
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
 }

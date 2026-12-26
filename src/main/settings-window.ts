@@ -1,4 +1,4 @@
-import {BrowserWindow, type IpcMain} from 'electron';
+import {BrowserWindow, nativeTheme, type IpcMain} from 'electron';
 import path from 'path';
 import type {Settings} from '../shared/types';
 
@@ -59,8 +59,10 @@ export default class SettingsWindow {
 
     const window = new BrowserWindow({
       title: '設定',
-      width: 480, height: 240,
+      width: 520, height: 176, useContentSize: true,
       resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      // 画面の背景（settings.scss の --bg）と揃えて、表示するまでの白い光りを出さない
+      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ececec',
       show: false,
       webPreferences: {
         preload: path.join(__dirname, '../preload/settings.js')
