@@ -171,14 +171,14 @@ async function deletePermanently(webContents: WebContents) {
   settingsWindow.notifyChanged();
 }
 
-// Cmd+W。付箋なら完全に削除し、設定のウィンドウなら閉じる
-function closeOrDelete() {
+// Cmd+W。付箋ならゴミ箱に移し、設定のウィンドウなら閉じる
+function closeOrTrash() {
   const window = BrowserWindow.getFocusedWindow();
   if (window && settingsWindow.is(window)) {
     settingsWindow.close();
     return;
   }
-  withFocusedPost(deletePermanently);
+  withFocusedPost((w) => postManager.trash(w));
 }
 
 function createMenu() {
@@ -199,9 +199,9 @@ function createMenu() {
         { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost('md') },
         { label: '新しいテキストの付箋', accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
         { type: 'separator' },
-        { label: '削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.trash(w)) },
+        { label: '削除', accelerator: 'Cmd+W', click: closeOrTrash },
         { label: 'アーカイブ', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.archive(w)) },
-        { label: '完全に削除', accelerator: 'Cmd+W', click: closeOrDelete }
+        { label: '完全に削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost(deletePermanently) }
       ]
     },
     {

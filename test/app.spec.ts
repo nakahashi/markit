@@ -430,8 +430,8 @@ test.describe('削除', () => {
     expect(fs.existsSync(path.join(postsDir, '.trash'))).toBe(false);
   });
 
-  test('メニューの「削除」は Shift+Cmd+D で、未保存の編集を保存してからゴミ箱に移すこと', async ({app, post, postsDir, trashDir}) => {
-    expect(await menuAccelerator(app, '削除')).toBe('Shift+Cmd+D');
+  test('メニューの「削除」は Cmd+W で、未保存の編集を保存してからゴミ箱に移すこと', async ({app, post, postsDir, trashDir}) => {
+    expect(await menuAccelerator(app, '削除')).toBe('Cmd+W');
     // フォーカスを外さないので、編集はまだファイルに書かれていない
     await post.locator('#editor').fill('edited');
     await focusFirstWindow(app);
@@ -463,8 +463,8 @@ test.describe('削除', () => {
   });
 
   for (const [button, response, removed] of [['削除', 0, true], ['キャンセル', 1, false]] as const) {
-    test(`メニューの「完全に削除」は Cmd+W で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
-      expect(await menuAccelerator(app, '完全に削除')).toBe('Cmd+W');
+    test(`メニューの「完全に削除」は Shift+Cmd+D で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
+      expect(await menuAccelerator(app, '完全に削除')).toBe('Shift+Cmd+D');
       await app.evaluate(({dialog}, answer) => {
         const messages: string[] = [];
         Reflect.set(globalThis, 'messages', messages);
@@ -753,7 +753,7 @@ test.describe('設定', () => {
   test('設定の画面で Cmd+W を押すと設定の画面を閉じ、付箋は消さないこと', async ({app, post: _post, postsDir}) => {
     const settings = await openSettings(app);
     await (await app.browserWindow(settings)).evaluate((window) => window.focus());
-    await clickMenu(app, '完全に削除');
+    await clickMenu(app, '削除');
 
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(true);
