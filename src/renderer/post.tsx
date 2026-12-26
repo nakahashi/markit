@@ -248,6 +248,14 @@ class Post extends React.Component<PostProps, PostViewState> {
     this.height = window.innerHeight;
   }
 
+  // プレビューを通らずに入力欄にフォーカスが来たとき（内容が空の付箋など）も編集中にする。
+  // 編集中にしないと、1 文字入力した時点でプレビューに切り替わり、入力欄が隠れてフォーカスが外れてしまう
+  handleFocus = () => {
+    if (!this.state.editing) {
+      this.setState(this.createStateByDiff({ editing: true }));
+    }
+  }
+
   handleBlur = (event: FocusEvent<HTMLTextAreaElement>) => {
     markit.save(event.target.value);
     this.setState(this.createStateByDiff({ editing: false }));
@@ -383,6 +391,7 @@ class Post extends React.Component<PostProps, PostViewState> {
             value={this.state.content}
             onChange={this.handleChange}
             onKeyDown={this.handleKeyDown}
+            onFocus={this.handleFocus}
             onBlur={this.handleBlur}
           />
           {this.showsPreview && (

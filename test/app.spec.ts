@@ -124,6 +124,19 @@ test.describe('Markdown のプレビュー', () => {
     await expect(post.locator('.preview')).toHaveCount(0);
   });
 
+  test('内容が空の付箋で入力しはじめても、フォーカスが外れずに入力を続けられること', async ({post, postsDir}) => {
+    fs.writeFileSync(path.join(postsDir, 'memo.md'), '');
+    const editor = post.locator('#editor');
+    await expect(post.locator('.preview')).toHaveCount(0);
+    await editor.click();
+
+    await post.keyboard.type('# 見出し');
+
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('# 見出し');
+    await expect(post.locator('.preview')).toHaveCount(0);
+  });
+
   test('外でファイルを書き換えると、プレビューを描き直すこと', async ({post, postsDir}) => {
     await expect(post.locator('.preview h1')).toBeVisible();
     fs.writeFileSync(path.join(postsDir, 'memo.md'), '- 外で書いた');
