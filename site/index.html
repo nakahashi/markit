@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<!--[if IE 8]> <html lang="ja" class="ie8"> <![endif]-->
+<!--[if IE 9]> <html lang="ja" class="ie9"> <![endif]-->
+<!--[if !IE]><!--> <html lang="ja"> <!--<![endif]-->
+<head>
+  <title>markit - テキストファイルと同期するデスクトップ付箋</title>
+  <!-- Meta -->
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="markit は、付箋の内容をいつもテキストファイルと同期する macOS 用のデスクトップ付箋アプリです。Markdown のプレビューにも対応しています。">
+  <meta name="author" content="nakahashi">
+  <link rel="shortcut icon" href="note.png">
+  <link href='https://fonts.googleapis.com/css?family=Lato:300,400,300italic,400italic' rel='stylesheet' type='text/css'>
+  <link href='https://fonts.googleapis.com/css?family=Montserrat:400,700' rel='stylesheet' type='text/css'>
+  <!-- Global CSS -->
+  <link rel="stylesheet" href="assets/plugins/bootstrap/css/bootstrap.min.css">
+  <!-- Plugins CSS -->
+  <link rel="stylesheet" href="assets/plugins/font-awesome/css/font-awesome.css">
+  <link rel="stylesheet" href="assets/plugins/prism/prism.css">
+  <!-- Theme CSS -->
+  <link id="theme-style" rel="stylesheet" href="assets/css/styles.css">
+  <!-- HTML5 shim and Respond.js IE8 support of HTML5 elements and media queries -->
+  <!--[if lt IE 9]>
+    <script src="https://oss.maxcdn.com/libs/html5shiv/3.7.0/html5shiv.js"></script>
+    <script src="https://oss.maxcdn.com/libs/respond.js/1.4.2/respond.min.js"></script>
+  <![endif]-->
+</head>
+
+<body data-spy="scroll">
+
+  <!-- ******HEADER****** -->
+  <header id="header" class="header">
+    <div class="container">
+      <h1 class="logo pull-left">
+        <a class="scrollto" href="#promo">
+          <span class="logo-title">markit</span>
+        </a>
+      </h1><!--//logo-->
+      <nav id="main-nav" class="main-nav navbar-right" role="navigation">
+        <div class="navbar-header">
+          <button class="navbar-toggle" type="button" data-toggle="collapse" data-target="#navbar-collapse">
+            <span class="sr-only">Toggle navigation</span>
+            <span class="icon-bar"></span>
+            <span class="icon-bar"></span>
+            <span class="icon-bar"></span>
+          </button><!--//nav-toggle-->
+        </div><!--//navbar-header-->
+        <div class="navbar-collapse collapse" id="navbar-collapse">
+          <ul class="nav navbar-nav">
+            <li class="active nav-item sr-only"><a class="scrollto" href="#promo">Home</a></li>
+            <li class="nav-item"><a class="scrollto" href="#about">概要</a></li>
+            <li class="nav-item"><a class="scrollto" href="#features">機能</a></li>
+            <li class="nav-item"><a class="scrollto" href="#shot">スクリーンショット</a></li>
+            <li class="nav-item"><a class="scrollto" href="#tech">開発情報</a></li>
+          </ul><!--//nav-->
+        </div><!--//navabr-collapse-->
+      </nav><!--//main-nav-->
+    </div>
+  </header><!--//header-->
+
+  <!-- ******PROMO****** -->
+  <section id="promo" class="promo section offset-header">
+    <div class="container text-center">
+      <h2 class="title">mark<span class="highlight">it</span></h2>
+      <p class="intro">テキストファイルで作る<br>デスクトップメモ</p>
+      <div class="btns">
+        <a class="btn btn-primary" href="https://github.com/nakahashi/markit/releases/download/v0.1.1/markit-0.1.1-mac-arm64.zip">
+          Download<br>for macOS
+        </a>
+        <a class="btn btn-primary" href="#" disabled="disabled">
+          Download<br>for Windows（準備中）
+        </a>
+      </div>
+      <p style="margin-top: 20px;">macOS 13（Ventura）以降 / Apple Silicon<br>初回の起動がブロックされたら、「システム設定 &gt; プライバシーとセキュリティ」の「このまま開く」を押してください。</p>
+      <ul class="meta list-inline">
+        <li>
+          <a href="https://github.com/nakahashi/markit" target="_blank">View on GitHub</a>
+        </li>
+        <li>
+          Created by: <a href="https://github.com/nakahashi" target="_blank">nakahashi</a>
+        </li>
+      </ul><!--//meta-->
+    </div><!--//container-->
+  </section><!--//promo-->
+
+  <!-- ******ABOUT****** -->
+  <section id="about" class="about section">
+    <p class="intro text-center"><img src="note.png" alt=""></p>
+    <div class="container">
+      <h2 class="title text-center">markitって何ですか？</h2>
+      <p class="intro text-center">
+        デスクトップに付箋を貼れる、macOS用のアプリケーションです。<br>付箋1枚が1つのテキストファイルに対応し、内容はいつも互いに反映されます。</p>
+
+      <div id="shot" class="docs-inner">
+        <img src="screenshot.png" alt="markitの付箋をデスクトップに並べたところ" style="width:100%;height:auto;">
+      </div><!--//docs-inner-->
+      <br> <br> <br>
+
+      <div class="row item-list">
+        <div class="item col-md-4 col-sm-6 col-xs-12">
+          <div class="icon-holder">
+            <i class="fa fa-file-text-o"></i>
+          </div>
+          <div class="content">
+            <h3 class="sub-title">付箋＝テキストファイル</h3>
+            <p>付箋アプリケーションを使っていて、付箋の内容を保存するのが手間だと思ったことはありませんか？</p>
+            <p>markitの付箋は<span class="text-highlight">はじめからテキストファイルです。</span>書いて付箋から離れるだけで保存されます。</p>
+          </div><!--//content-->
+        </div><!--//item-->
+        <div class="item col-md-4 col-sm-6 col-xs-12">
+          <div class="icon-holder">
+            <i class="fa fa-bold"></i>
+          </div>
+          <div class="content">
+            <h3 class="sub-title">プレーンテキストを愛する人へ</h3>
+            <p>非常に多くのアプリケーションによって読み書きでき、保存場所も選びません。</p>
+            <p>Obsidian Vault内のフォルダや</p>
+          </div><!--//content-->
+        </div><!--//item-->
+        <div class="item col-md-4 col-sm-6 col-xs-12">
+          <div class="icon-holder">
+            <i class="fa fa-hand-o-right"></i>
+          </div>
+          <div class="content">
+            <h3 class="sub-title">完全なコントロールに置く</h3>
+            <p>メモを ○○Note とか ○○Cloud のアプリケーションに保存していませんか？ それらのメモはあなたのコントロール下にはありません。</p>
+            <p>テキストファイルであれば、メモは<span class="text-highlight">完全に</span>あなたのものです。</p>
+          </div><!--//content-->
+        </div><!--//item-->
+        <div class="item col-md-4 col-sm-6 col-xs-12">
+          <div class="icon-holder">
+            <i class="fa fa-edit"></i>
+          </div>
+          <div class="content">
+            <h3 class="sub-title">Vim？ 秀丸？ `echo >`？</h3>
+            <p>markitは、付箋とファイルを<span class="text-highlight">互いに</span>同期しています。</p>
+            <p>だから、好みのエディタで付箋の内容を更新できます。もちろんCUIからでも。フォルダにテキストファイルを置けば、それも付箋になります。</p>
+            <br />
+          </div><!--//content-->
+        </div><!--//item-->
+        <div class="item col-md-4 col-sm-6 col-xs-12">
+          <div class="icon-holder">
+            <i class="fa fa-list-alt"></i>
+          </div>
+          <div class="content">
+            <h3 class="sub-title">Markdownサポート</h3>
+            <p>編集はプレーンテキストのまま、編集していないあいだはプレビューで表示します。表やチェックリストにも対応し、チェックはプレビューのままクリックで付け外しできます。</p>
+          </div><!--//content-->
+        </div><!--//item-->
+        <div class="item col-md-4 col-sm-6 col-xs-12">
+          <div class="icon-holder">
+            <i class="fa fa-file-code-o"></i>
+          </div>
+          <div class="content">
+            <h3 class="sub-title">シンタックスハイライト</h3>
+            <p>あなたがプログラマならコードの断片を付箋に書きたくなりませんか？</p>
+            <p>Markdownのコードブロックに言語名を書けば、プレビューでその言語に合わせて色を付けます。</p>
+          </div><!--//content-->
+        </div><!--//item-->
+      </div><!--//row-->
+    </div><!--//container-->
+  </section><!--//about-->
+
+  <!-- ******FEATURES****** -->
+  <section id="features" class="features section">
+    <div class="container text-center">
+      <h2 class="title">機能</h2>
+      <ul class="feature-list list-unstyled">
+        <li><i class="fa fa-check-square-o"></i> テキストファイルと常に同期する付箋</li>
+        <li><i class="fa fa-check-square-o"></i> Markdownの編集/プレビュー、チェックリスト</li>
+        <li><i class="fa fa-check-square-o"></i> コードブロックのシンタックスハイライト</li>
+        <li><i class="fa fa-check-square-o"></i> リストやコードブロックの入力補助</li>
+        <li><i class="fa fa-check-square-o"></i> ショートカットキーでの付箋操作</li>
+        <li><i class="fa fa-check-square-o"></i> 付箋のアーカイブ</li>
+        <li><i class="fa fa-check-square-o"></i> 付箋フォルダの変更</li>
+        <li><i class="fa fa-square-o"></i> Windows版の配布（対応予定）</li>
+      </ul>
+    </div><!--//container-->
+  </section><!--//features-->
+
+  <!-- ******CONTACT****** -->
+  <section id="tech" class="contact section has-pattern">
+    <div class="container">
+      <div class="contact-inner">
+        <h2 class="title text-center">技術情報</h2>
+        <p class="intro text-center" style="color: #074f66;">
+          このアプリケーションは、TypeScript、Electron、Reactなどの言語/フレームワークで開発しています。<br />
+          ソースコードは <a href="https://github.com/nakahashi/markit">GitHub上のリポジトリ</a> をご覧ください。<br />
+        </p>
+        <div class="info text-center">
+            <h4 class="sub-title">Get Connected</h4>
+            <ul class="social-icons list-inline">
+              <li><a href="https://github.com/nakahashi" target="_blank"><i class="fa fa-github"></i></a></li>
+              <li><a href="https://twitter.com/k_nakahashi" target="_blank"><i class="fa fa-twitter"></i></a></li>
+            </ul>
+        </div><!--//info-->
+      </div><!--//contact-inner-->
+    </div><!--//container-->
+  </section><!--//contact-->
+
+  <!-- ******FOOTER****** -->
+  <footer class="footer">
+    <div class="container text-center">
+      <!--/* This template is released under the Creative Commons Attribution 3.0 License. Please keep the attribution link below when using for your own project. Thank you for your support. :) If you'd like to use the template without the attribution, you can check out other license options via our website: themes.3rdwavemedia.com */-->
+      <small class="copyright">
+        <i class="fa fa-product-hunt"></i>roducted by <a href="https://github.com/nakahashi" target="_blank">nakahashi</a><br />
+        Resourced by <a href="http://hibana.rgr.jp/">ヒバナ</a> / <a href="http://fontawesome.io">Font Awesome</a> / <a href="http://themes.3rdwavemedia.com/website-templates/devaid-free-bootstrap-theme-developers/">DEVAID</a>
+      </small>
+    </div><!--//container-->
+  </footer><!--//footer-->
+
+  <!-- Javascript -->
+  <script type="text/javascript" src="assets/plugins/jquery-1.11.3.min.js"></script>
+  <script type="text/javascript" src="assets/plugins/jquery.easing.1.3.js"></script>
+  <script type="text/javascript" src="assets/plugins/bootstrap/js/bootstrap.min.js"></script>
+  <script type="text/javascript" src="assets/plugins/prism/prism.js"></script>
+  <script type="text/javascript" src="assets/js/main.js"></script>
+</body>
+</html>
+
