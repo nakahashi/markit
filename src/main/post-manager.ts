@@ -302,6 +302,31 @@ export default class PostManager {
     }
   }
 
+  // 付箋の内容を付箋フォルダの .archived に追記してから、付箋ファイルを消して付箋を閉じる。
+  // 内容は .archived に残るので確認はしない
+  archive(webContents: WebContents) {
+    const {window, instance} = resolve(webContents);
+    // 未保存の編集も含めて残す
+    const content = instance.draft ?? readPost(instance.path);
+    // 外で消されたなどでファイルがないときは、残すものがないので閉じるだけにする
+    if (content !== null) {
+      try {
+        // 追記してから消す。追記に失敗したときに内容が失われないようにするため
+        appendArchive(instance.path, content);
+      } catch (error) {
+        void dialog.showMessageBox(window, {
+          type: 'error',
+          message: `「${path.basename(instance.path)}」をアーカイブできませんでした。`,
+          detail: String(error)
+        });
+        return;
+      }
+    }
+    delete instance.draft;
+    fs.rmSync(instance.path, {force: true});
+    window.close();
+  }
+
   // 確認してから付箋ファイルを削除して付箋を閉じる。ゴミ箱を通さないので戻せない
   async deletePermanently(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
@@ -417,6 +442,24 @@ function savePost(fullPath: string, content: string) {
     fs.writeFileSync(fullPath, content);
   }
 }
+
+// 付箋の内容を、付箋フォルダの .archived に見出しを付けて追記する（なければ作る）。空の付箋は記録しない
+function appendArchive(fullPath: string, content: string) {
+  if (content === '') {
+    return;
+  }
+  const body = content.endsWith('\n') ? content : `${content}\n`;
+  const header = `===== ${path.basename(fullPath)} (${formatDate(new Date())}) =====\n`;
+  fs.appendFileSync(path.join(path.dirname(fullPath), '.archived'), `${header}${body}\n`);
+}
+
+// 2026-12-26 10:30:00 の形にする（ローカル時刻）
+function formatDate(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
 
 // 開いている付箋の未保存の内容をファイルに書き込む
 function saveDrafts() {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type {ElectronApplication} from '@playwright/test';
+import type {ElectronApplication, Page} from '@playwright/test';
 import {test, expect} from './fixtures';
 
 const windowCount = (app: ElectronApplication) =>
@@ -301,8 +301,8 @@ test.describe('削除', () => {
   });
 
   for (const [button, response, removed] of [['削除', 0, true], ['キャンセル', 1, false]] as const) {
-    test(`メニューの「完全に削除」は Option+Cmd+A で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
-      expect(await menuAccelerator(app, '完全に削除')).toBe('Alt+Cmd+A');
+    test(`メニューの「完全に削除」は Option+Shift+Cmd+D で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
+      expect(await menuAccelerator(app, '完全に削除')).toBe('Alt+Shift+Cmd+D');
       await app.evaluate(({dialog}, answer) => {
         const messages: string[] = [];
         Reflect.set(globalThis, 'messages', messages);
@@ -321,6 +321,44 @@ test.describe('削除', () => {
       expect(fs.readdirSync(trashDir)).toEqual([]);
     });
   }
+});
+
+test.describe('アーカイブ', () => {
+  test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
+
+  test('メニューの「アーカイブ」は Option+Cmd+A で、内容を .archived に追記してファイルを消すこと', async ({app, post: _post, postsDir, trashDir}) => {
+    expect(await menuAccelerator(app, 'アーカイブ')).toBe('Alt+Cmd+A');
+    await expect.poll(() => windowCount(app)).toBe(2);
+
+    // 1 枚目は未保存の編集も残すこと
+    const first = await findPost(app, 'hello');
+    await first.locator('#editor').fill('edited');
+    await focusPost(app, first);
+    await clickMenu(app, 'アーカイブ');
+    await expect.poll(() => windowCount(app)).toBe(1);
+
+    // 2 枚目は既にある .archived の後ろに追記すること
+    await focusPost(app, await findPost(app, '# memo'));
+    await clickMenu(app, 'アーカイブ');
+    await expect.poll(() => windowCount(app)).toBe(0);
+
+    expect(fs.readdirSync(postsDir)).toEqual(['.archived']);
+    expect(fs.readdirSync(trashDir)).toEqual([]);
+    const header = String.raw`===== %s \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\) =====\n`;
+    expect(fs.readFileSync(path.join(postsDir, '.archived'), 'utf8')).toMatch(new RegExp(
+      `^${header.replace('%s', 'post_0\\.txt')}edited\n\n${header.replace('%s', 'memo\\.md')}# memo\n\n$`));
+  });
+
+  test('内容が空の付箋は .archived に記録せず、ファイルを消すこと', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    fs.writeFileSync(path.join(postsDir, 'post_0.txt'), '');
+    await expect.poll(() => shownContents(app)).toEqual(['', '# memo']);
+    await focusPost(app, await findPost(app, ''));
+    await clickMenu(app, 'アーカイブ');
+
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(fs.readdirSync(postsDir)).toEqual(['memo.md']);
+  });
 });
 
 test('新しく作った付箋は Markdown のプレビューで表示し、ファイル名と Markdown マークは出さないこと', async ({app, post, postsDir}) => {
@@ -397,6 +435,10 @@ test.describe('状態の保存', () => {
 // 最初に開いた付箋にフォーカスを当てる（メニューの削除はフォーカスのある付箋が対象）
 const focusFirstWindow = (app: ElectronApplication) =>
   app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0]?.focus());
+
+// その付箋にフォーカスを当てる（メニューのアーカイブはフォーカスのある付箋が対象）
+const focusPost = async (app: ElectronApplication, page: Page) =>
+  (await app.browserWindow(page)).evaluate((window) => window.focus());
 
 // ファイルメニューの項目を押す
 const clickMenu = (app: ElectronApplication, label: string) =>

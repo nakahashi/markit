@@ -118,7 +118,7 @@ function updateMenu() {
 ipcMain.on('remove-post', (e) => void postManager.trash(e.sender));
 
 // フォーカスのある付箋に対して action を行う。付箋にフォーカスがなければ何もしない
-function withFocusedPost(action: (webContents: WebContents) => Promise<void>) {
+function withFocusedPost(action: (webContents: WebContents) => void | Promise<void>) {
   const window = BrowserWindow.getFocusedWindow();
   if (window && postManager.isPost(window)) {
     void action(window.webContents);
@@ -170,7 +170,8 @@ function createMenu() {
         { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost() },
         { type: 'separator' },
         { label: '削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.trash(w)) },
-        { label: '完全に削除', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.deletePermanently(w)) }
+        { label: 'アーカイブ', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.archive(w)) },
+        { label: '完全に削除', accelerator: 'Alt+Shift+Cmd+D', click: () => withFocusedPost((w) => postManager.deletePermanently(w)) }
       ]
     },
     {
