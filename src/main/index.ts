@@ -34,6 +34,8 @@ let watcher: FSWatcher | null = null;
 let tray: Tray | null = null;
 
 app.on('ready', () => {
+  // 状態ファイルは終了時に必ず書くので、なければ初めての起動とみなす
+  const firstRun = !fs.existsSync(STATUS_FILE);
   let saved: Partial<AppStatus>;
   try {
     const content = fs.readFileSync(STATUS_FILE, 'utf8');
@@ -48,12 +50,13 @@ app.on('ready', () => {
     posts: savedFolder ? saved.posts ?? {} : {},
     folder: savedFolder ?? defaultFolder(),
     maxPosts: isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS,
-    confirmPermanentDelete: saved.confirmPermanentDelete !== false
+    confirmPermanentDelete: saved.confirmPermanentDelete !== false,
+    archiveNoticeShown: saved.archiveNoticeShown === true
   };
 
   postManager.onWaitingChange = updateMenu;
   postManager.onContextMenu = showPostMenu;
-  postManager.start(status);
+  postManager.start(status, firstRun);
 
   if (process.platform !== 'darwin') {
     tray = new Tray(path.join(__dirname, '../../icons/tray.png'));

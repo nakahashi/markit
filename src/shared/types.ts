@@ -13,6 +13,8 @@ export interface AppStatus {
   maxPosts: number;
   // 完全に削除するときに確認ダイアログを出すか（「今後はこのダイアログを表示しない」で false になる）
   confirmPermanentDelete: boolean;
+  // 初めてアーカイブしたときのお知らせを出したか
+  archiveNoticeShown: boolean;
   posts: Record<string, PostState>;
 }
 

@@ -60,6 +60,13 @@ export const test = base.extend<Fixtures>({
           return Promise.resolve();
         }});
       }, trashDir);
+      // 本物のダイアログで止まらないよう、キャンセルを選んだことにする。中身を確かめるテストは、それぞれで差し替える
+      await app.evaluate(({dialog}) => {
+        Object.assign(dialog, {showMessageBox: (...args: unknown[]) => {
+          const options = args.at(-1) as Electron.MessageBoxOptions;
+          return Promise.resolve({response: options.cancelId ?? 0, checkboxChecked: false});
+        }});
+      });
       return app;
     });
   },

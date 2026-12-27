@@ -3,6 +3,7 @@ import {watch} from 'chokidar';
 import path from 'path';
 import fs from 'fs';
 import type {AppStatus, PostInit, PostState} from '../shared/types';
+import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
 
 // 開いている付箋1枚ぶんの情報
 interface Instance extends PostState {
@@ -28,11 +29,13 @@ export default class PostManager {
   #all: Record<string, Instance> = {};
   #maxPosts = 0;
   #confirmPermanentDelete = true;
+  #archiveNoticeShown = false;
   // 上限を超えたため開いていない付箋ファイル（フルパス）
   #waiting: string[] = [];
   #stopped = false;
 
-  start(status: AppStatus) {
+  // firstRun は初めての起動か。付箋フォルダが空なら、使い方の付箋を作る
+  start(status: AppStatus, firstRun: boolean) {
     const all: Record<string, Instance> = {};
     for (const file in status.posts) {
       all[file] = {...newInstance(), ...status.posts[file]};
@@ -41,8 +44,14 @@ export default class PostManager {
     this.folder = status.folder;
     this.#maxPosts = status.maxPosts;
     this.#confirmPermanentDelete = status.confirmPermanentDelete;
+    this.#archiveNoticeShown = status.archiveNoticeShown;
     this.#all = all;
     ensureFolder(this.folder);
+
+    if (firstRun && isEmptyFolder(this.folder)) {
+      fs.writeFileSync(path.join(this.folder, GUIDE_FILE), GUIDE_CONTENT);
+      this.#all[GUIDE_FILE] = {...newInstance(), bounds: {...GUIDE_SIZE}};
+    }
 
     const files = openAll(this);
 
@@ -88,7 +97,13 @@ export default class PostManager {
       }
     }
 
-    return {folder: this.folder, maxPosts: this.#maxPosts, confirmPermanentDelete: this.#confirmPermanentDelete, posts};
+    return {
+      folder: this.folder,
+      maxPosts: this.#maxPosts,
+      confirmPermanentDelete: this.#confirmPermanentDelete,
+      archiveNoticeShown: this.#archiveNoticeShown,
+      posts
+    };
   }
 
   // 表示している付箋が上限に達しているか
@@ -325,6 +340,7 @@ export default class PostManager {
   // 付箋ファイルをアーカイブフォルダに移して付箋を閉じる。確認はしない（付箋フォルダに戻せるため）
   archive(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
+    let moved = false;
     try {
       // 未保存の編集も含めて残す
       if (instance.draft !== undefined) {
@@ -336,6 +352,7 @@ export default class PostManager {
         fs.rmSync(instance.path, {force: true});
       } else if (fs.existsSync(instance.path)) {
         moveToArchive(instance.path, this.archiveFolder);
+        moved = true;
       }
       // 外で消されたなどでファイルがないときは、移すものがないので閉じるだけにする
     } catch (error) {
@@ -347,6 +364,26 @@ export default class PostManager {
       return;
     }
     window.close();
+    if (moved && !this.#archiveNoticeShown) {
+      this.#archiveNoticeShown = true;
+      void this.#showArchiveNotice();
+    }
+  }
+
+  // 付箋がどこへ行ったかわかるよう、初めてアーカイブしたときだけ見返し方を知らせる
+  async #showArchiveNotice() {
+    const menu = process.platform === 'darwin' ? 'markit メニュー' : 'トレイアイコンのメニュー';
+    const {response} = await dialog.showMessageBox({
+      type: 'info',
+      message: 'アーカイブしました。',
+      detail: `${menu}の「アーカイブを開く」で、いつでも見返せます。`,
+      buttons: ['OK', 'アーカイブを開く'],
+      defaultId: 0,
+      cancelId: 0
+    });
+    if (response === 1) {
+      await this.openArchive();
+    }
   }
 
   // アーカイブした付箋ファイルを置くフォルダ。サブフォルダなので、中のファイルは付箋にならない
@@ -471,6 +508,11 @@ function isOpen(fullPath: string): boolean {
 // フォルダがなければ作る
 function ensureFolder(folder: string) {
   fs.mkdirSync(folder, {recursive: true});
+}
+
+// 隠しファイル（.DS_Store など）のほかに何もないフォルダか
+function isEmptyFolder(folder: string): boolean {
+  return fs.readdirSync(folder).every((file) => file.startsWith('.'));
 }
 
 // 付箋ファイルの中身を読む。読めなかったときは null（空ファイルの '' と区別するため）

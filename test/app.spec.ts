@@ -28,10 +28,39 @@ test('起動して付箋の内容が表示されること', async ({post}) => {
 test.describe('付箋が無いとき', () => {
   test.use({initialPosts: {}});
 
-  test('付箋なしでも起動できること', async ({app}) => {
+  test('初めての起動では使い方の付箋を大きめに開き、片付けたら次回は作り直さないこと', async ({launch, postsDir}) => {
+    let app = await launch();
+    const guide = await app.firstWindow();
+    await expect(guide.locator('.preview h1')).toHaveText('markit の使い方');
+    await expect(guide.locator('.file-name')).toHaveText('使い方.md');
+    expect(await sizes(app)).toEqual([[340, 300]]);
+    // 内容がスクロールせずに収まること
+    expect(await guide.locator('.preview').evaluate((e) => e.scrollHeight <= e.clientHeight)).toBe(true);
+    await guide.locator('.fa-trash-o').click();
+    await expect.poll(() => windowCount(app)).toBe(0);
+    await app.close();
+
+    app = await launch();
     await app.evaluate(({app: electronApp}) => electronApp.whenReady());
     expect(await windowCount(app)).toBe(0);
+    expect(fs.readdirSync(postsDir)).toEqual([]);
+    await app.close();
   });
+
+  test('以前から使っている人には、付箋がなくても使い方の付箋を作らないこと', async ({launch, postsDir}, testInfo) => {
+    fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+    fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({posts: {}}));
+    const app = await launch();
+    await app.evaluate(({app: electronApp}) => electronApp.whenReady());
+    expect(await windowCount(app)).toBe(0);
+    expect(fs.readdirSync(postsDir)).toEqual([]);
+    await app.close();
+  });
+});
+
+test('初めての起動でも、付箋フォルダにファイルがあれば使い方の付箋を作らないこと', async ({app, post: _post, postsDir}) => {
+  expect(await windowCount(app)).toBe(1);
+  expect(fs.readdirSync(postsDir)).toEqual(['post_0.txt']);
 });
 
 test.describe('付箋になるファイルの判定', () => {
@@ -613,6 +642,47 @@ test.describe('アーカイブ', () => {
 
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(fs.readdirSync(postsDir)).toEqual(['memo.md']);
+  });
+
+  test('初めてアーカイブしたときだけ見返し方を知らせ、そこからアーカイブを開けること', async ({launch, postsDir}, testInfo) => {
+    // お知らせで「アーカイブを開く」を選んだことにし、出たメッセージと開こうとしたパスを記録する
+    const stubNotice = (app: ElectronApplication) => app.evaluate(({dialog, shell}) => {
+      const log: string[] = [];
+      Reflect.set(globalThis, 'log', log);
+      Object.assign(dialog, {showMessageBox: (options: Electron.MessageBoxOptions) => {
+        log.push(options.message);
+        return Promise.resolve({response: options.buttons?.indexOf('アーカイブを開く'), checkboxChecked: false});
+      }});
+      Object.assign(shell, {openPath: (fullPath: string) => {
+        log.push(fullPath.replace(/^.*[\\/]/, ''));
+        return Promise.resolve('');
+      }});
+    });
+    const log = (app: ElectronApplication) => app.evaluate(() => Reflect.get(globalThis, 'log'));
+
+    // 空の付箋を片付けただけでは知らせない
+    fs.writeFileSync(path.join(postsDir, 'empty.txt'), '');
+    let app = await launch();
+    await expect.poll(() => shownContents(app)).toEqual(['', '# memo', 'hello']);
+    await stubNotice(app);
+    await (await findPost(app, '')).locator('.fa-archive').click();
+    await expect.poll(() => windowCount(app)).toBe(2);
+    expect(await log(app)).toEqual([]);
+
+    await (await findPost(app, 'hello')).locator('.fa-archive').click();
+    await expect.poll(() => log(app)).toEqual(['アーカイブしました。', 'archive']);
+    await app.close();
+    const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+    expect(status.archiveNoticeShown).toBe(true);
+
+    // 次回起動時も知らせない
+    app = await launch();
+    await expect.poll(() => shownContents(app)).toEqual(['# memo']);
+    await stubNotice(app);
+    await (await findPost(app, '# memo')).locator('.fa-archive').click();
+    await expect.poll(() => windowCount(app)).toBe(0);
+    expect(await log(app)).toEqual([]);
+    await app.close();
   });
 
   test.describe('アーカイブフォルダを作れないとき', () => {
