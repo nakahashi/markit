@@ -59,7 +59,7 @@ export default class SettingsWindow {
 
     const window = new BrowserWindow({
       title: '設定',
-      width: 520, height: 176, useContentSize: true,
+      width: 520, height: 193, useContentSize: true,
       resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       // 画面の背景（settings.scss の --bg）と揃えて、表示するまでの白い光りを出さない
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ececec',

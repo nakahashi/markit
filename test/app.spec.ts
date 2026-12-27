@@ -1023,6 +1023,7 @@ test.describe('設定', () => {
     const settings = await openSettings(app);
     await expect(settings).toHaveTitle('設定');
     await expect(settings.locator('#folder')).toHaveText(postsDir);
+    await expect(settings.locator('#archive-description')).toHaveText('アーカイブは、この中の archive フォルダに入ります');
     await expect(settings.locator('#confirm-permanent-delete')).toBeChecked();
     expect(await windowCount(app)).toBe(2);
 

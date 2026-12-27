@@ -38,6 +38,7 @@ function SettingsView() {
           <div className="row-label">
             <span>付箋フォルダ</span>
             <span className="folder" id="folder" title={settings.folder}>{settings.folder}</span>
+            <span className="description" id="archive-description">アーカイブは、この中の archive フォルダに入ります</span>
           </div>
           <div className="row-control">
             <button type="button" className="button" id="open-folder" onClick={openFolder}>
