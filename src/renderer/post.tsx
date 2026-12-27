@@ -273,6 +273,7 @@ class Post extends React.Component<PostProps, PostViewState> {
             </span>
           </span>
           <span className="fa fa-remove remove-icon header-button dragholl"
+            title="ゴミ箱に移す"
             onClick={this.handleRemove}
           />
         </div>

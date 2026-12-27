@@ -1,4 +1,4 @@
-import {BrowserWindow, dialog, shell, type IpcMain, type WebContents} from 'electron';
+import {BrowserWindow, dialog, shell, type ContextMenuParams, type IpcMain, type WebContents} from 'electron';
 import {watch} from 'chokidar';
 import path from 'path';
 import fs from 'fs';
@@ -23,6 +23,8 @@ export default class PostManager {
   folder = '';
   // 表示待ちの付箋の数が変わったときに呼ばれる
   onWaitingChange: () => void = () => {};
+  // 付箋の本文を右クリックしたときに呼ばれる
+  onContextMenu: (window: BrowserWindow, params: ContextMenuParams) => void = () => {};
   #all: Record<string, Instance> = {};
   #maxPosts = 0;
   #confirmPermanentDelete = true;
@@ -181,6 +183,8 @@ export default class PostManager {
       openExternal(url);
       return {action: 'deny'};
     });
+
+    window.webContents.on('context-menu', (_event, params) => this.onContextMenu(window, params));
 
     window.webContents.on('before-input-event', (event, input) => {
       const isDevToolsKey = input.type === 'keyDown' && input.shift &&

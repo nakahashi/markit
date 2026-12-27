@@ -1,4 +1,4 @@
-import {app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, type MenuItemConstructorOptions, type WebContents} from 'electron';
+import {app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents} from 'electron';
 import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
@@ -52,6 +52,7 @@ app.on('ready', () => {
   };
 
   postManager.onWaitingChange = updateMenu;
+  postManager.onContextMenu = showPostMenu;
   postManager.start(status);
 
   if (process.platform !== 'darwin') {
@@ -134,6 +135,34 @@ function withFocusedPost(action: (webContents: WebContents) => void | Promise<vo
   if (window && postManager.isPost(window)) {
     void action(window.webContents);
   }
+}
+
+// 付箋を右クリックしたときのメニュー。右クリックした付箋を対象にする
+function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionText}: ContextMenuParams) {
+  const run = (action: (webContents: WebContents) => void | Promise<void>) => () => {
+    // メニューを出しているあいだに、外でファイルが消されて付箋が閉じていることがある
+    if (!window.isDestroyed()) {
+      void action(window.webContents);
+    }
+  };
+  const editItems: MenuItemConstructorOptions[] = [];
+  if (isEditable) {
+    editItems.push(
+      { label: 'カット', role: 'cut', enabled: editFlags.canCut },
+      { label: 'コピー', role: 'copy', enabled: editFlags.canCopy },
+      { label: 'ペースト', role: 'paste', enabled: editFlags.canPaste },
+      { type: 'separator' }
+    );
+  } else if (selectionText) {
+    editItems.push({ label: 'コピー', role: 'copy' }, { type: 'separator' });
+  }
+
+  Menu.buildFromTemplate([
+    ...editItems,
+    { label: '削除', click: run((w) => postManager.trash(w)) },
+    { label: 'アーカイブ', click: run((w) => postManager.archive(w)) },
+    { label: '完全に削除', click: run(deletePermanently) }
+  ]).popup({window});
 }
 
 // 付箋フォルダ直下に増えたファイルを付箋として開く（サブフォルダ配下は対象外）

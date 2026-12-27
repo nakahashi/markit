@@ -585,6 +585,62 @@ test.describe('アーカイブ', () => {
   });
 });
 
+test.describe('右クリックメニュー', () => {
+  test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
+
+  const editLabels = ['カット', 'コピー', 'ペースト'];
+  const postLabels = ['削除', 'アーカイブ', '完全に削除'];
+
+  test('入力欄では編集の項目も出し、「アーカイブ」は右クリックした付箋を対象にすること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await stubContextMenu(app);
+    const target = await findPost(app, 'hello');
+    // フォーカスのある付箋ではなく、右クリックした付箋が対象になること
+    await focusPost(app, await findPost(app, '# memo'));
+    await target.locator('#editor').click({button: 'right'});
+    await expect.poll(() => contextMenuLabels(app)).toEqual([...editLabels, ...postLabels]);
+
+    await clickContextMenu(app, 'アーカイブ');
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(fs.readdirSync(postsDir).toSorted()).toEqual(['.archived', 'memo.md']);
+    expect(fs.readFileSync(path.join(postsDir, '.archived'), 'utf8')).toContain('hello');
+  });
+
+  test('プレビューでは編集に切り替えずにメニューを出し、「削除」でゴミ箱に移すこと', async ({app, post: _post, postsDir, trashDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await stubContextMenu(app);
+    const target = await findPost(app, '# memo');
+    // 文字の上で右クリックすると macOS では単語が選択されるので、余白を押す
+    await target.locator('.preview').click({button: 'right', position: {x: 100, y: 140}});
+    await expect.poll(() => contextMenuLabels(app)).toEqual(postLabels);
+    await expect(target.locator('.preview')).toBeVisible();
+
+    await clickContextMenu(app, '削除');
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(fs.readdirSync(postsDir)).toEqual(['post_0.txt']);
+    expect(fs.readdirSync(trashDir)).toEqual(['memo.md']);
+  });
+
+  test('「完全に削除」は確認してから、ゴミ箱に移さずに消すこと', async ({app, post: _post, postsDir, trashDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await stubContextMenu(app);
+    await app.evaluate(({dialog}) => {
+      Object.assign(dialog, {showMessageBox: (_window: unknown, options: Electron.MessageBoxOptions) => {
+        Reflect.set(globalThis, 'message', options.message);
+        return Promise.resolve({response: 0, checkboxChecked: false});
+      }});
+    });
+    await (await findPost(app, 'hello')).locator('#editor').click({button: 'right'});
+    await expect.poll(() => contextMenuLabels(app)).toContain('完全に削除');
+    await clickContextMenu(app, '完全に削除');
+
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(await app.evaluate(() => Reflect.get(globalThis, 'message'))).toBe('「post_0.txt」を完全に削除しますか？');
+    expect(fs.readdirSync(postsDir)).toEqual(['memo.md']);
+    expect(fs.readdirSync(trashDir)).toEqual([]);
+  });
+});
+
 test('新しく作った付箋は Markdown のプレビューで表示し、ファイル名は出さずに Markdown マークだけを出すこと', async ({app, post, postsDir}) => {
   const newWindow = app.waitForEvent('window');
   await post.locator('.fa-plus').click();
@@ -663,6 +719,21 @@ const focusFirstWindow = (app: ElectronApplication) =>
 // その付箋にフォーカスを当てる（メニューのアーカイブはフォーカスのある付箋が対象）
 const focusPost = async (app: ElectronApplication, page: Page) =>
   (await app.browserWindow(page)).evaluate((window) => window.focus());
+
+// 右クリックメニューを実際には出さず、出そうとしたメニューを記録するだけにする
+const stubContextMenu = (app: ElectronApplication) => app.evaluate(({Menu}) => {
+  Menu.prototype.popup = function (this: Electron.Menu) {
+    Reflect.set(globalThis, 'contextMenu', this);
+  };
+});
+const contextMenuLabels = (app: ElectronApplication) => app.evaluate(() => {
+  const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
+  return menu?.items.filter((item) => item.type !== 'separator').map((item) => item.label);
+});
+const clickContextMenu = (app: ElectronApplication, label: string) => app.evaluate((_electron, name) => {
+  const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
+  menu?.items.find((item) => item.label === name)?.click();
+}, label);
 
 // ファイルメニューの項目を押す
 const clickMenu = (app: ElectronApplication, label: string) =>
