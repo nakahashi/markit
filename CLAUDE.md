@@ -5,10 +5,26 @@
   - E2E は `out/` のビルド結果を起動するので、先にビルドが必要
 - 配布用 dmg の作成: `npm run dist`（`lib/` に出力）。リリースの流れは `docs/release.md`
 
+# E2E テストの選び方
+作業の途中では、変更したファイルに関係するテストだけを `-g` で選んで実行してよい。コミットの前には 1 回、`npm test` で全件を通す。
+
+| 変更した場所 | 実行するテスト |
+|---|---|
+| `src/main/`, `src/preload/`, `src/shared/`, `post.tsx`, `style.scss`, `index.html`, `test/fixtures.ts`, `test/no-focus.cjs`, 依存やビルドの設定 | 全件 |
+| `preview.tsx`, `preview-worker.ts`, `markdown-*.ts` | Markdown、入力と保存、右クリックメニュー、`markdown-edit.spec.ts` |
+| `settings.tsx`, `settings.scss`, `settings.html` | 設定、付箋フォルダの変更、完全に削除 |
+| `test/*.spec.ts` だけ | 変えたテスト。共通の関数を変えたら、それを使うテストも |
+| ドキュメント、`site/` だけ | なし |
+
+- 複数の行に当てはまるときは、合わせて実行する。表にない場所や、迷うときは全件
+- 実行したテスト、省いたテストとその理由を報告する
+- `-g` の絞り込みで狙ったテストが選ばれているか、`--list` で確かめる
+
 # 注意点
 - `posts/` は実際の付箋データ。`npm start` はここを読み書きするので使わない
   - 手で動作確認するときは `npm run dev`。こちらは `dev-data/`（posts と status.json）を使うので本物には触れない
   - 自動の確認はテストで行う（一時ディレクトリにコピーして起動する）
+- E2E は `test/no-focus.cjs` で、前面に出ないようにして起動する。ウィンドウの `show()` / `focus()` / `getFocusedWindow()` は差し替えてあるので、OS の本物のフォーカスの動きは手で確認する
 - TypeScript 7 (tsgo) を使っているため typescript-eslint は非対応。lint は oxlint + oxlint-tsgolint
 - `package.json` の `overrides`（electron-vite の rolldown を ~1.4.0 に揃える）はビルド失敗を防ぐためのもの。消さない
 - `vendor/` は Bootstrap 3 / Font Awesome をそのまま置いたもの。編集しない
