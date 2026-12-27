@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 
 import PostManager, {type NewPostExtension} from './post-manager';
+import {handlePostImage, registerPostImageScheme} from './post-image';
 import SettingsWindow from './settings-window';
 import type {AppStatus} from '../shared/types';
 
@@ -17,6 +18,8 @@ if (isDev) {
 
 const STATUS_FILE = path.join(app.getPath('userData'), './status.json');
 const DEFAULT_MAX_POSTS = 30;
+
+registerPostImageScheme();
 
 const postManager = new PostManager();
 postManager.registerIpc(ipcMain);
@@ -59,6 +62,7 @@ app.on('ready', () => {
   postManager.onArchiveChange = updateMenu;
   postManager.onSettingsChange = saveStatus;
   postManager.onContextMenu = showPostMenu;
+  handlePostImage(() => postManager.folder);
   postManager.start(status, firstRun);
 
   if (process.platform !== 'darwin') {

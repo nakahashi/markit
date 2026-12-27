@@ -1,4 +1,7 @@
-// main / preload / renderer で共有する型
+// main / preload / renderer で共有する型と値
+
+// プレビューの画像を読み込む専用の URL のスキーム。src/renderer/index.html の CSP にも書いている
+export const POST_IMAGE_SCHEME = 'post-image';
 
 // 付箋1枚ぶんの状態（status.json に保存される）
 export interface PostState {

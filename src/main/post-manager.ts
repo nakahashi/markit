@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import type {AppStatus, PostInit, PostState} from '../shared/types';
 import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
+import {realPathInside} from './inside';
 
 // 開いている付箋1枚ぶんの情報
 interface Instance extends PostState {
@@ -25,12 +26,14 @@ export interface ArchivedPost {
   archivedAt: Date;
 }
 
-// テキストのつもりで置いたと思われるのに、付箋として開けない理由（1MB を超えている、UTF-8 ではない）
-type UnopenableReason = 'tooLarge' | 'notUtf8';
+// テキストのつもりで置いたと思われるのに、付箋として開けない理由
+// （1MB を超えている、UTF-8 ではない、付箋フォルダの外へのシンボリックリンク）
+type UnopenableReason = 'tooLarge' | 'notUtf8' | 'outsideLink';
 
 const REASON_LABELS: Record<UnopenableReason, string> = {
   tooLarge: '1MB を超えています',
-  notUtf8: '文字コードが UTF-8 ではありません'
+  notUtf8: '文字コードが UTF-8 ではありません',
+  outsideLink: '付箋フォルダの外へのリンクです'
 };
 
 // 開けないファイルのダイアログに並べる件数
@@ -125,7 +128,7 @@ export default class PostManager {
     const posts = new Map<string, PostState>();
     const fullPaths = [
       ...windows.map((window) => instances.get(window)?.path ?? ''),
-      ...this.#waiting.filter((fullPath) => isPostFile(fullPath))
+      ...this.#waiting.filter((fullPath) => isPostFile(fullPath, this.folder))
     ];
     for (const fullPath of fullPaths) {
       const file = path.basename(fullPath);
@@ -175,8 +178,8 @@ export default class PostManager {
 
   // 付箋フォルダのファイルを付箋として開けるか。開けないファイルは、理由を覚えておく
   canOpen(fullPath: string): boolean {
-    const kind = checkFile(fullPath);
-    this.#setUnopenable(fullPath, kind === 'tooLarge' || kind === 'notUtf8' ? kind : null);
+    const kind = checkFile(fullPath, this.folder);
+    this.#setUnopenable(fullPath, kind === 'post' || kind === 'ignored' ? null : kind);
     return kind === 'post';
   }
 
@@ -212,7 +215,7 @@ export default class PostManager {
         ...lines.slice(0, MAX_UNOPENABLE_LINES),
         ...(rest > 0 ? [`ほか ${rest} 件`] : []),
         '',
-        '1MB 以下の UTF-8 のテキストにすると、付箋として開きます。'
+        '付箋フォルダに置いた、1MB 以下の UTF-8 のテキストを付箋として開きます。'
       ].join('\n')
     });
   }
@@ -513,7 +516,7 @@ export default class PostManager {
       }
       const parsed = parseArchiveName(file);
       const fullPath = path.join(this.archiveFolder, file);
-      if (parsed && isPostFile(fullPath)) {
+      if (parsed && isPostFile(fullPath, this.folder)) {
         const title = firstLine(readPost(fullPath) ?? '') || parsed.original;
         archives.push({path: fullPath, title, archivedAt: parsed.archivedAt});
       }
@@ -597,13 +600,31 @@ const MAX_POST_SIZE = 1024 * 1024;
 const BINARY_CHECK_SIZE = 8192;
 
 // 付箋にできるファイルか
-function isPostFile(fullPath: string): boolean {
-  return checkFile(fullPath) === 'post';
+function isPostFile(fullPath: string, folder: string): boolean {
+  return checkFile(fullPath, folder) === 'post';
 }
 
-// 付箋にできるファイルかを調べる。大きすぎるテキストと UTF-8 でないテキストは、その理由を返す。
-// 隠しファイル・フォルダ・バイナリなど、付箋にするつもりで置いたとは限らないものは 'ignored' にする
-function checkFile(fullPath: string): 'post' | 'ignored' | UnopenableReason {
+// 付箋にできるファイルかを調べる。テキストなのに付箋にできないときは、その理由を返す。
+// 隠しファイル・フォルダ・バイナリなど、付箋にするつもりで置いたとは限らないものは 'ignored' にする。
+// 付箋を編集したときに付箋フォルダ（folder）の外のファイルを書き換えないよう、外へのシンボリックリンクは付箋にしない
+function checkFile(fullPath: string, folder: string): 'post' | 'ignored' | UnopenableReason {
+  const kind = checkContent(fullPath);
+  return kind !== 'ignored' && isOutsideLink(fullPath, folder) ? 'outsideLink' : kind;
+}
+
+// folder の外へのシンボリックリンクか。
+// アーカイブフォルダ自体をリンクにしている人もいるので、ファイルそのものがリンクのときだけ調べる
+function isOutsideLink(fullPath: string, folder: string): boolean {
+  try {
+    return fs.lstatSync(fullPath).isSymbolicLink() && realPathInside(folder, fullPath) === null;
+  } catch {
+    // 行き先を確かめられないときは、安全なほうにする
+    return true;
+  }
+}
+
+// ファイルの名前・サイズ・中身から、付箋にできるかを調べる
+function checkContent(fullPath: string): 'post' | 'ignored' | 'tooLarge' | 'notUtf8' {
   if (path.basename(fullPath).startsWith('.')) {
     return 'ignored';
   }

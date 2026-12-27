@@ -3,8 +3,9 @@
   <head>
     <meta charset="UTF-8">
     <!-- dev では Vite がスタイルを <style> で挿入するため 'unsafe-inline' が必要。
-         小さいフォントは data: URI でインライン化される -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:">
+         小さいフォントは data: URI でインライン化される。
+         画像は 'self' にすると file: をすべて読み込めてしまうので、付箋フォルダの中だけを返す post-image: にする -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src data: post-image:">
     <title>Electron Read Us</title>
   </head>
   <body>

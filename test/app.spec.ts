@@ -152,6 +152,39 @@ test.describe('付箋として開けないファイル', () => {
   });
 });
 
+test.describe('シンボリックリンク', () => {
+  test('付箋フォルダの中へのリンクだけ付箋にし、外へのリンクは開けないファイルとして数えること', async ({launch, postsDir}, testInfo) => {
+    const outside = testInfo.outputPath('outside.txt');
+    fs.writeFileSync(outside, 'outside');
+    fs.writeFileSync(testInfo.outputPath('outside.bin'), Buffer.from([0x00]));
+    fs.mkdirSync(path.join(postsDir, 'sub'));
+    fs.writeFileSync(path.join(postsDir, 'sub', 'inside.txt'), 'inside');
+    fs.symlinkSync(path.join('sub', 'inside.txt'), path.join(postsDir, 'inside-link.txt'));
+    fs.symlinkSync(outside, path.join(postsDir, 'outside-link.txt'));
+    // バイナリや行き先のないリンクは数えない
+    fs.symlinkSync(testInfo.outputPath('outside.bin'), path.join(postsDir, 'binary-link'));
+    fs.symlinkSync(testInfo.outputPath('missing.txt'), path.join(postsDir, 'broken-link.txt'));
+
+    const app = await launch();
+    await app.firstWindow();
+    // post_0.txt と inside-link.txt
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 1 件...');
+
+    // 起動中に追加されたリンクも同じ
+    fs.symlinkSync(outside, path.join(postsDir, 'outside-link2.txt'));
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 2 件...');
+    expect(await windowCount(app)).toBe(2);
+
+    await recordDialogs(app);
+    await app.evaluate(({Menu}) => {
+      Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label.startsWith('開けないファイル'))?.click();
+    });
+    expect((await recordedDialogs(app))[0]).toContain('outside-link.txt: 付箋フォルダの外へのリンクです\n');
+    await app.close();
+  });
+});
+
 test.describe('開いた後に 1MB を超えたファイル', () => {
   const large = 'a'.repeat(1024 * 1024 + 1);
   test.use({initialPosts: {'memo.txt': 'memo', 'other.txt': 'other'}});
@@ -522,6 +555,97 @@ test.describe('Markdown のプレビューの HTML', () => {
     await expect(preview).toContainText('<b>太字</b>');
     await expect(preview.locator('b, img')).toHaveCount(0);
     expect(await post.title()).not.toBe('xss');
+  });
+});
+
+test.describe('Markdown のプレビューの画像', () => {
+  test('付箋フォルダの中の画像だけを表示すること', async ({launch, postsDir}, testInfo) => {
+    const png = fs.readFileSync(path.join(__dirname, '../icons/tray.png'));
+    const outside = testInfo.outputPath('app', 'outside.png');
+    fs.writeFileSync(outside, png);
+    fs.mkdirSync(path.join(postsDir, 'images'));
+    fs.writeFileSync(path.join(postsDir, 'images', '写 真.png'), png);
+    fs.writeFileSync(path.join(postsDir, 'top.png'), png);
+    fs.symlinkSync(outside, path.join(postsDir, 'link.png'));
+    fs.rmSync(path.join(postsDir, 'post_0.txt'));
+    fs.writeFileSync(path.join(postsDir, 'image.md'), [
+      '![ok](top.png)',
+      '![ok](<./images/写 真.png>)',
+      `![ok](<${path.join(postsDir, 'top.png')}>)`,
+      '![ng](../outside.png)',
+      '![ng](..%2Foutside.png)',
+      `![ng](<${outside}>)`,
+      `![ng](<file://${outside}>)`,
+      `![ng](</${outside}>)`,
+      '![ng](link.png)',
+      '![ng](image.md)',
+      '![ng](missing.png)'
+    ].join('\n\n'));
+
+    const app = await launch();
+    const post = await app.firstWindow();
+    const loaded = (alt: string) => post.locator(`.preview img[alt="${alt}"]`)
+      .evaluateAll((images) => images.map((image) => Reflect.get(image, 'naturalWidth') > 0));
+    await expect.poll(() => loaded('ok')).toEqual([true, true, true]);
+    await expect.poll(() => post.locator('.preview img')
+      .evaluateAll((images) => images.every((image) => Reflect.get(image, 'complete') === true))).toBe(true);
+    expect(await loaded('ng')).toEqual(Array(8).fill(false));
+
+    // 専用の URL を通さずに file: の画像を直接読み込むこともできないこと
+    expect(await post.evaluate(`new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve('load');
+      image.onerror = () => resolve('error');
+      image.src = ${JSON.stringify(`file://${encodeURI(outside)}`)};
+    })`)).toBe('error');
+    await app.close();
+  });
+});
+
+test.describe('Markdown のプレビューのリンクの行き先', () => {
+  test.use({initialPosts: {'hint.md': [
+    '[https://bank.example](https://evil.example/login "https://bank.example")',
+    '[user](https://bank.example@evil.example/)',
+    `[long](https://evil.example/${'a'.repeat(300)})`,
+    '[![pic](x.png "https://bank.example")](https://evil.example/pic)',
+    '[file](file:///etc/hosts)'
+  ].join('\n\n')}});
+
+  test('マウスを乗せると本当の行き先を出し、外すと消すこと', async ({post}) => {
+    const links = post.locator('.preview a');
+    const hint = post.locator('.link-hint');
+    await expect(links.first()).toBeVisible();
+    await expect(hint).toHaveCount(0);
+
+    await links.nth(0).hover();
+    await expect(hint).toHaveText('https://evil.example/login');
+    await expect(links.nth(0)).not.toHaveAttribute('title');
+
+    await links.nth(1).hover();
+    await expect(hint).toHaveText('https://evil.example/');
+
+    await links.nth(2).hover();
+    await expect(hint).toHaveText(`https://evil.example/${'a'.repeat(99)}…`);
+    // 長くても付箋に収まること
+    const box = (await hint.boundingBox())!;
+    const body = (await post.locator('.body').boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(body.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(body.y + body.height);
+    expect(box.width).toBeLessThanOrEqual(body.width);
+
+    // 画像のタイトルではなくリンクが、マウスを受けること
+    await links.nth(3).hover();
+    await expect(hint).toHaveText('https://evil.example/pic');
+    await expect(links.nth(3).locator('img')).toHaveCSS('pointer-events', 'none');
+
+    // ブラウザで開かないリンクでは出さない
+    await links.nth(4).hover();
+    await expect(hint).toHaveCount(0);
+
+    await links.nth(0).hover();
+    await expect(hint).toHaveCount(1);
+    await post.locator('.header').hover({position: {x: 100, y: 5}});
+    await expect(hint).toHaveCount(0);
   });
 });
 

@@ -266,6 +266,28 @@ $color-preview-code: #F4F2B0;
   img {
     max-width: 100%;
   }
+  // 画像のタイトルに偽の行き先を書いて出せないよう、リンクの中の画像ではマウスをリンクで受ける
+  a img {
+    pointer-events: none;
+  }
+}
+
+// マウスを乗せたリンクの行き先。ブラウザのように付箋の端に出す
+.link-hint {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: 100%;
+  padding: 3px 7px;
+  background-color: #3D3C2E;
+  color: #FFF;
+  font: 11px/14px "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  &.at-top {
+    top: 0;
+    bottom: auto;
+  }
 }
 
 textarea:focus { outline:none; }
