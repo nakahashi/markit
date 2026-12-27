@@ -347,7 +347,7 @@ Markdown のファイル（[2.2](#22-付箋ファイル)）の付箋は、編集
 | macOS（Intel） | 配布しない |
 | Windows | コード上は対応（トレイメニュー）。配布はまだしない |
 
-- **配布形式**: `markit.app` を zip にしたもの（`markit-<version>-mac-arm64.zip`）を GitHub Releases に置く。
+- **配布形式**: `markit.app` を zip にしたもの（`markit-mac-arm64.zip`）を GitHub Releases に置く。
   - `v*` のタグを push すると GitHub Actions（`.github/workflows/release.yml`）がテスト・ビルドしてリリースを作る。タグは `package.json` の `version` と一致させる。
   - 手元で同じ zip を作るには `npm run dist`（`lib/` に出力）。
 - **コード署名**: Apple の Developer ID による署名・公証はしていない（アドホック署名のみ）。
