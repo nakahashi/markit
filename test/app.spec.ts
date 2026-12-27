@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type {ElectronApplication, Page} from '@playwright/test';
+import type {ElectronApplication, Page, TestInfo} from '@playwright/test';
 import {test, expect} from './fixtures';
+import type {AppStatus} from '../src/shared/types';
 
 const windowCount = (app: ElectronApplication) =>
   app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length);
@@ -641,6 +642,8 @@ test.describe('アーカイブ', () => {
 
     await (await findPost(app, 'hello')).locator('.fa-archive').click();
     await expect.poll(() => log(app)).toEqual(['アーカイブしました。', 'archive']);
+    // 終了を待たずに、すぐ保存する
+    await expect.poll(() => readStatus(testInfo)?.archiveNoticeShown).toBe(true);
     await app.close();
     const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
     expect(status.archiveNoticeShown).toBe(true);
@@ -995,6 +998,15 @@ const appMenuItem = (app: ElectronApplication, label: string) => app.evaluate(({
   return item ? {accelerator: item.accelerator} : null;
 }, label);
 
+// 起動中の状態ファイルを読む。まだ書き込んでいないときは null
+const readStatus = (testInfo: TestInfo): Partial<AppStatus> | null => {
+  try {
+    return JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
+  } catch {
+    return null;
+  }
+};
+
 // アプリのメニューの「設定...」で設定の画面を開く（まだ開いていないとき用）
 const openSettings = async (app: ElectronApplication) => {
   const opened = app.waitForEvent('window');
@@ -1077,6 +1089,8 @@ test.describe('設定', () => {
       await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
       let settings = await openSettings(app);
       await settings.locator('#confirm-permanent-delete').uncheck();
+      // 終了を待たずに、すぐ保存する
+      await expect.poll(() => readStatus(testInfo)?.confirmPermanentDelete).toBe(false);
       await stubDialog(app, false);
       await deletePost(app, 'a');
       await expect.poll(() => fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
@@ -1101,13 +1115,15 @@ test.describe('設定', () => {
       const settings = await openSettings(app);
       await expect(settings.locator('#confirm-permanent-delete')).not.toBeChecked();
       await settings.locator('#confirm-permanent-delete').check();
+      // 終了を待たずに、すぐ保存する
+      await expect.poll(() => readStatus(testInfo)?.confirmPermanentDelete).toBe(true);
       await stubDialog(app, false);
       await deletePost(app, 'a');
       await expect.poll(() => messages(app)).toEqual(['「post_0.txt」を完全に削除しますか？']);
       await app.close();
     });
 
-    test('確認ダイアログで「今後はこのダイアログを表示しない」を付けると、設定の画面のチェックも外れること', async ({launch}) => {
+    test('確認ダイアログで「今後はこのダイアログを表示しない」を付けると、設定の画面のチェックも外れること', async ({launch}, testInfo) => {
       const app = await launch();
       await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
       const settings = await openSettings(app);
@@ -1115,6 +1131,8 @@ test.describe('設定', () => {
       await stubDialog(app, true);
       await deletePost(app, 'a');
       await expect(settings.locator('#confirm-permanent-delete')).not.toBeChecked();
+      // 終了を待たずに、すぐ保存する
+      await expect.poll(() => readStatus(testInfo)?.confirmPermanentDelete).toBe(false);
       await app.close();
     });
   });
@@ -1134,6 +1152,8 @@ test.describe('付箋フォルダの変更', () => {
     await expect((await changed).locator('#editor')).toHaveValue('other');
     // 設定の画面の表示も新しいフォルダになる
     await expect(settings.locator('#folder')).toHaveText(otherDir);
+    // 終了を待たずに、すぐ保存する
+    await expect.poll(() => readStatus(testInfo)?.folder).toBe(otherDir);
     await first.close();
 
     const second = await launch();

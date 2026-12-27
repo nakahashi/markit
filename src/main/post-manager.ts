@@ -34,6 +34,8 @@ export default class PostManager {
   onWaitingChange: () => void = () => {};
   // アーカイブフォルダの中身を変えたときに呼ばれる
   onArchiveChange: () => void = () => {};
+  // 次回起動時に引き継ぐ設定（付箋フォルダなど）を変えたときに呼ばれる
+  onSettingsChange: () => void = () => {};
   // 付箋の本文を右クリックしたときに呼ばれる
   onContextMenu: (window: BrowserWindow, params: ContextMenuParams) => void = () => {};
   #all: Record<string, Instance> = {};
@@ -85,14 +87,18 @@ export default class PostManager {
 
     openAll(this);
     this.onWaitingChange();
+    this.onSettingsChange();
   }
 
-  stop(): AppStatus {
+  stop() {
     // 終了時にウィンドウが閉じても、表示待ちの付箋を開かないようにする
     this.#stopped = true;
     // フォーカスを外さずに終了したときの編集を失わないよう、未保存の内容を書き込む
     saveDrafts();
+  }
 
+  // 状態ファイルに書き込む、いまの状態
+  get status(): AppStatus {
     // 書き込むのは開いている付箋と表示待ちの付箋の状態だけ（表示待ちのうち、待っている間に消えたものは除く）
     const posts: Record<string, PostState> = {};
     const fullPaths = [
@@ -132,6 +138,7 @@ export default class PostManager {
 
   set confirmPermanentDelete(confirm: boolean) {
     this.#confirmPermanentDelete = confirm;
+    this.onSettingsChange();
   }
 
   // 上限を超えたため表示を待っている付箋の数
@@ -351,6 +358,7 @@ export default class PostManager {
     }
     if (moved && !this.#archiveNoticeShown) {
       this.#archiveNoticeShown = true;
+      this.onSettingsChange();
       void this.#showArchiveNotice();
     }
   }
@@ -450,7 +458,7 @@ export default class PostManager {
         return;
       }
       if (checkboxChecked) {
-        this.#confirmPermanentDelete = false;
+        this.confirmPermanentDelete = false;
       }
     }
     delete instance.draft;

@@ -56,6 +56,7 @@ app.on('ready', () => {
 
   postManager.onWaitingChange = updateMenu;
   postManager.onArchiveChange = updateMenu;
+  postManager.onSettingsChange = saveStatus;
   postManager.onContextMenu = showPostMenu;
   postManager.start(status, firstRun);
 
@@ -69,11 +70,16 @@ app.on('ready', () => {
 });
 
 app.on('before-quit', () => {
-  const status = postManager.stop();
-  fs.writeFileSync(STATUS_FILE, JSON.stringify(status, null, '  '));
+  postManager.stop();
+  saveStatus();
 });
 
 app.on('window-all-closed', () => {});
+
+// 設定を変えたときと、終了時に書き込む
+function saveStatus() {
+  fs.writeFileSync(STATUS_FILE, JSON.stringify(postManager.status, null, '  '));
+}
 
 // パッケージ化したアプリではバンドル（app.asar）内に書き込めないので、書類フォルダの下に置く
 function defaultFolder() {
