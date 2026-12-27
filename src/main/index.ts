@@ -3,7 +3,7 @@ import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
 
-import PostManager, {isPostFile, type NewPostExtension} from './post-manager';
+import PostManager, {type NewPostExtension} from './post-manager';
 import SettingsWindow from './settings-window';
 import type {AppStatus} from '../shared/types';
 
@@ -55,6 +55,7 @@ app.on('ready', () => {
   };
 
   postManager.onWaitingChange = updateMenu;
+  postManager.onUnopenableChange = updateMenuSoon;
   postManager.onArchiveChange = updateMenu;
   postManager.onSettingsChange = saveStatus;
   postManager.onContextMenu = showPostMenu;
@@ -125,16 +126,18 @@ function showFullMessage(result: string) {
   });
 }
 
-// 表示待ちの付箋があるときだけ、その枚数をメニューに出す（押しても何もしない）
-function waitingMenuItems(): MenuItemConstructorOptions[] {
-  const count = postManager.waitingCount;
-  if (count === 0) {
-    return [];
+// 付箋フォルダにあるのに開いていないファイルがあるときだけ、その数をメニューに出す。
+// 表示待ちの付箋は押しても何もせず、開けないファイルは押すと名前と理由を見せる
+function unopenedMenuItems(): MenuItemConstructorOptions[] {
+  const {waitingCount, unopenableCount} = postManager;
+  const items: MenuItemConstructorOptions[] = [];
+  if (waitingCount > 0) {
+    items.push({ label: `表示待ちの付箋: ${waitingCount} 枚`, enabled: false });
   }
-  return [
-    { label: `表示待ちの付箋: ${count} 枚`, enabled: false },
-    { type: 'separator' }
-  ];
+  if (unopenableCount > 0) {
+    items.push({ label: `開けないファイル: ${unopenableCount} 件...`, click: () => void postManager.showUnopenable() });
+  }
+  return items.length > 0 ? [...items, { type: 'separator' }] : [];
 }
 
 // 「アーカイブから戻す」に出す件数と、項目に出す内容の文字数
@@ -222,10 +225,10 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
   ]).popup({window});
 }
 
-// 付箋フォルダ直下に増えたファイルを付箋として開く（サブフォルダ配下は対象外）。
+// 付箋フォルダ直下に増えたファイルや、直して開けるようになったファイルを付箋として開く（サブフォルダ配下は対象外）。
 // アーカイブフォルダの中が外で変わったときは、「アーカイブから戻す」を合わせる。
 // アーカイブフォルダはまだないこともあり、単独では監視しにくいので、付箋フォルダと一緒に監視する。
-// 書き込み途中の中身で判定しないよう、書き込みが落ち着いてから 'add' を受け取る
+// 書き込み途中の中身で判定しないよう、書き込みが落ち着いてから 'add' と 'change' を受け取る
 function watchFolder() {
   const {folder, archiveFolder} = postManager;
   watcher = watch(folder, {
@@ -234,12 +237,10 @@ function watchFolder() {
     ignored: (fullPath) => fullPath !== folder && ![folder, archiveFolder].includes(path.dirname(fullPath)),
     awaitWriteFinish: {stabilityThreshold: 300, pollInterval: 100}
   });
-  watcher.on('add', (fullPath) => {
-    if (path.dirname(fullPath) === folder && isPostFile(fullPath)) {
-      postManager.open(fullPath);
+  watcher.on('all', (event, fullPath) => {
+    if (path.dirname(fullPath) === folder && (event === 'add' || event === 'change' || event === 'unlink')) {
+      postManager.refresh(fullPath);
     }
-  });
-  watcher.on('all', (_event, fullPath) => {
     if (path.dirname(fullPath) === archiveFolder) {
       updateMenuSoon();
     }
@@ -288,7 +289,7 @@ function createMenu() {
     {
       label: app.name,
       submenu: [
-        ...waitingMenuItems(),
+        ...unopenedMenuItems(),
         { label: '設定...', accelerator: 'Cmd+,', click: () => settingsWindow.open() },
         { type: 'separator' },
         { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
@@ -353,7 +354,7 @@ function createMenu() {
 
 function createTrayMenu() {
   const menuTemplate: MenuItemConstructorOptions[] = [
-    ...waitingMenuItems(),
+    ...unopenedMenuItems(),
     { label: '新しい付箋', click: () => addPost('md') },
     { label: '新しいテキストの付箋', click: () => addPost('txt') },
     restoreMenu(),

@@ -98,6 +98,60 @@ test.describe('付箋になるファイルの判定', () => {
   });
 });
 
+// ダイアログを出さずに、メッセージと詳細を記録する
+const recordDialogs = (app: ElectronApplication) => app.evaluate(({dialog}) => {
+  const dialogs: string[] = [];
+  Reflect.set(globalThis, 'dialogs', dialogs);
+  Object.assign(dialog, {showMessageBox: (options: Electron.MessageBoxOptions) => {
+    dialogs.push(`${options.message}\n${options.detail}`);
+    return Promise.resolve({response: 0, checkboxChecked: false});
+  }});
+});
+const recordedDialogs = (app: ElectronApplication): Promise<string[]> =>
+  app.evaluate(() => Reflect.get(globalThis, 'dialogs'));
+
+// メニューの「開けないファイル」の項目。なければ null
+const unopenableLabel = (app: ElectronApplication) => app.evaluate(({Menu}) =>
+  Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label.startsWith('開けないファイル'))?.label ?? null);
+
+test.describe('付箋として開けないファイル', () => {
+  test.use({initialPosts: {
+    'memo.txt': 'memo',
+    'large.txt': 'a'.repeat(1024 * 1024 + 1),
+    'sjis.txt': Buffer.from([0x82, 0xa0]),
+    // 画像などのバイナリは、大きくても数えない
+    'photo.jpg': Buffer.alloc(1024 * 1024 + 1),
+    'small.bin': Buffer.from([0x01, 0x00])
+  }});
+
+  test('メニューに件数を出して選ぶと名前と理由を見せ、直すと付箋として開くこと', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 2 件...');
+    expect(await windowCount(app)).toBe(1);
+
+    await recordDialogs(app);
+    await app.evaluate(({Menu}) => {
+      Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label.startsWith('開けないファイル'))?.click();
+    });
+    const dialogs = await recordedDialogs(app);
+    expect(dialogs).toHaveLength(1);
+    expect(dialogs[0]).toContain('large.txt: 1MB を超えています\nsjis.txt: 文字コードが UTF-8 ではありません\n\n');
+
+    fs.writeFileSync(path.join(postsDir, 'sjis.txt'), 'あ');
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 1 件...');
+
+    fs.unlinkSync(path.join(postsDir, 'large.txt'));
+    await expect.poll(() => unopenableLabel(app)).toBe(null);
+    expect(await windowCount(app)).toBe(2);
+  });
+
+  test('起動中に追加されたファイルも数えること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 2 件...');
+    fs.writeFileSync(path.join(postsDir, 'sjis2.txt'), Buffer.from([0x82, 0xa2]));
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 3 件...');
+  });
+});
+
 test.describe('開いた後に 1MB を超えたファイル', () => {
   const large = 'a'.repeat(1024 * 1024 + 1);
   test.use({initialPosts: {'memo.txt': 'memo', 'other.txt': 'other'}});
@@ -113,14 +167,24 @@ test.describe('開いた後に 1MB を超えたファイル', () => {
     return memo!;
   };
 
-  test('外で超えたら付箋を閉じ、未保存の編集で上書きしないこと', async ({app, postsDir}) => {
+  test('外で超えたら付箋を閉じて理由を知らせ、未保存の編集で上書きしないこと', async ({app, postsDir}) => {
     const memo = await openMemo(app);
+    await recordDialogs(app);
     await memo.locator('#editor').fill('編集中');
 
     fs.writeFileSync(path.join(postsDir, 'memo.txt'), large);
 
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(fs.readFileSync(path.join(postsDir, 'memo.txt'), 'utf8') === large).toBe(true);
+    expect(await recordedDialogs(app)).toEqual([
+      expect.stringMatching(/^「memo\.txt」が 1MB を超えたので、付箋を閉じました。\n[^]*保存していなかった編集は残っていません。$/)
+    ]);
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 1 件...');
+
+    // 1MB 以下に戻すと、また付箋として開くこと
+    fs.writeFileSync(path.join(postsDir, 'memo.txt'), '戻した');
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await expect.poll(() => unopenableLabel(app)).toBe(null);
   });
 
   test('変更に気づく前に保存しても、上書きしないこと', async ({app, postsDir}) => {

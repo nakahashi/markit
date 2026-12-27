@@ -1,5 +1,6 @@
 import {BrowserWindow, dialog, shell, type ContextMenuParams, type IpcMain, type WebContents} from 'electron';
 import {watch} from 'chokidar';
+import {isUtf8} from 'buffer';
 import path from 'path';
 import fs from 'fs';
 import type {AppStatus, PostInit, PostState} from '../shared/types';
@@ -12,6 +13,8 @@ interface Instance extends PostState {
   draft?: string;
   // 最後に保存したときのファイルのサイズと更新日時。外での変更と、自分で保存したものを見分ける
   saved?: {size: number; mtimeMs: number};
+  // 大きくなりすぎたので閉じているところか。何度も知らせないため
+  closing?: boolean;
 }
 
 // メニューから付箋に戻せる、アーカイブした付箋
@@ -21,6 +24,17 @@ export interface ArchivedPost {
   title: string;
   archivedAt: Date;
 }
+
+// テキストのつもりで置いたと思われるのに、付箋として開けない理由（1MB を超えている、UTF-8 ではない）
+type UnopenableReason = 'tooLarge' | 'notUtf8';
+
+const REASON_LABELS: Record<UnopenableReason, string> = {
+  tooLarge: '1MB を超えています',
+  notUtf8: '文字コードが UTF-8 ではありません'
+};
+
+// 開けないファイルのダイアログに並べる件数
+const MAX_UNOPENABLE_LINES = 10;
 
 // 新しく作る付箋の拡張子（Markdown かプレーンテキストか）
 export type NewPostExtension = 'md' | 'txt';
@@ -34,6 +48,8 @@ export default class PostManager {
   folder = '';
   // 表示待ちの付箋の数が変わったときに呼ばれる
   onWaitingChange: () => void = () => {};
+  // 付箋として開けないファイルが変わったときに呼ばれる。続けて何度も呼ばれることがある
+  onUnopenableChange: () => void = () => {};
   // アーカイブフォルダの中身を変えたときに呼ばれる
   onArchiveChange: () => void = () => {};
   // 次回起動時に引き継ぐ設定（付箋フォルダなど）を変えたときに呼ばれる
@@ -47,6 +63,8 @@ export default class PostManager {
   #archiveNoticeShown = false;
   // 上限を超えたため開いていない付箋ファイル（フルパス）
   #waiting: string[] = [];
+  // 付箋フォルダにあるが、付箋として開けないファイル（フルパス）とその理由
+  #unopenable = new Map<string, UnopenableReason>();
   #stopped = false;
 
   // firstRun は初めての起動か。付箋フォルダが空なら、使い方の付箋を作る
@@ -80,6 +98,7 @@ export default class PostManager {
 
   changeFolder(folder: string) {
     this.#waiting = [];
+    this.#unopenable.clear();
     // メニューを操作してもフォーカスは外れないことがあるので、閉じる前に保存しておく
     saveDrafts();
     closeAll();
@@ -147,6 +166,86 @@ export default class PostManager {
   // 上限を超えたため表示を待っている付箋の数
   get waitingCount(): number {
     return this.#waiting.length;
+  }
+
+  // 付箋として開けないファイルの数
+  get unopenableCount(): number {
+    return this.#unopenable.size;
+  }
+
+  // 付箋フォルダのファイルを付箋として開けるか。開けないファイルは、理由を覚えておく
+  canOpen(fullPath: string): boolean {
+    const kind = checkFile(fullPath);
+    this.#setUnopenable(fullPath, kind === 'tooLarge' || kind === 'notUtf8' ? kind : null);
+    return kind === 'post';
+  }
+
+  #setUnopenable(fullPath: string, reason: UnopenableReason | null) {
+    if ((this.#unopenable.get(fullPath) ?? null) === reason) {
+      return;
+    }
+    if (reason) {
+      this.#unopenable.set(fullPath, reason);
+    } else {
+      this.#unopenable.delete(fullPath);
+    }
+    this.onUnopenableChange();
+  }
+
+  // 付箋フォルダ直下のファイルが増えた・変わった・消えたときに呼ぶ。開けるようになっていたら付箋として開く
+  refresh(fullPath: string) {
+    // 開いている付箋のファイルの変更は、付箋ごとの監視で扱う
+    if (!isOpen(fullPath) && !this.#waiting.includes(fullPath) && this.canOpen(fullPath)) {
+      this.open(fullPath);
+    }
+  }
+
+  // 付箋として開けないファイルの名前と理由をダイアログで見せる
+  async showUnopenable() {
+    const lines = [...this.#unopenable]
+      .map(([fullPath, reason]) => `${path.basename(fullPath)}: ${REASON_LABELS[reason]}`)
+      .toSorted((a, b) => a.localeCompare(b));
+    const rest = lines.length - MAX_UNOPENABLE_LINES;
+    await this.#showWithFolder({
+      message: '付箋として開けないファイルがあります。',
+      detail: [
+        ...lines.slice(0, MAX_UNOPENABLE_LINES),
+        ...(rest > 0 ? [`ほか ${rest} 件`] : []),
+        '',
+        '1MB 以下の UTF-8 のテキストにすると、付箋として開きます。'
+      ].join('\n')
+    });
+  }
+
+  // 「付箋フォルダを開く」のボタンを付けてダイアログを出す
+  async #showWithFolder(options: {message: string; detail: string}) {
+    const {response} = await dialog.showMessageBox({
+      type: 'info',
+      ...options,
+      buttons: ['OK', '付箋フォルダを開く'],
+      defaultId: 0,
+      cancelId: 0
+    });
+    if (response === 1) {
+      await shell.openPath(this.folder);
+    }
+  }
+
+  // 外で大きくなりすぎたファイルの付箋を閉じる。急に消えたように見えないよう、理由を知らせる
+  #closeTooLarge(window: BrowserWindow, instance: Instance) {
+    if (instance.closing || window.isDestroyed()) {
+      return;
+    }
+    instance.closing = true;
+    const lostDraft = instance.draft !== undefined;
+    delete instance.draft;
+    window.close();
+    this.#setUnopenable(instance.path, 'tooLarge');
+    void this.#showWithFolder({
+      message: `「${path.basename(instance.path)}」が 1MB を超えたので、付箋を閉じました。`,
+      detail: 'ファイルは付箋フォルダに残っています。1MB 以下にすると、また付箋として開きます。' +
+        (lostDraft ? '\n保存していなかった編集は残っていません。' : '')
+    });
   }
 
   // 付箋として開く。上限に達しているときは表示待ちにし、空きが出たら開く
@@ -235,10 +334,7 @@ export default class PostManager {
     fileWatcher.on('change', () => {
       // アプリごと固まらないよう、読む前に確かめる
       if (isTooLarge(instance)) {
-        delete instance.draft;
-        if (!window.isDestroyed()) {
-          window.close();
-        }
+        this.#closeTooLarge(window, instance);
         return;
       }
       const content = readPost(fullPath);
@@ -289,7 +385,7 @@ export default class PostManager {
     this.#waiting = newestFirst(this.#waiting);
     while (!this.isFull && this.#waiting.length > 0) {
       const fullPath = this.#waiting.shift()!;
-      if (path.dirname(fullPath) === this.folder && isPostFile(fullPath)) {
+      if (path.dirname(fullPath) === this.folder && this.canOpen(fullPath)) {
         this.open(fullPath);
       }
     }
@@ -303,7 +399,7 @@ export default class PostManager {
       // 開いてから画面の準備ができるまでに大きくなったとき。監視では変更として届かないことがある
       const tooLarge = isTooLarge(instance);
       if (tooLarge) {
-        window.close();
+        this.#closeTooLarge(window, instance);
       }
       const file = path.basename(instance.path);
       return {
@@ -496,34 +592,55 @@ function resolve(sender: WebContents) {
 // 付箋にするファイルの最大サイズ（これより大きいテキストは付箋として扱いにくいので除外）
 const MAX_POST_SIZE = 1024 * 1024;
 
-const utf8 = new TextDecoder('utf-8', {fatal: true});
 
-// 付箋にできるファイルか。隠しファイル・大きすぎるファイル・UTF-8 のテキストでないものは除外する
-export function isPostFile(fullPath: string): boolean {
+// 大きすぎるファイルがバイナリかどうかを見る、先頭のバイト数
+const BINARY_CHECK_SIZE = 8192;
+
+// 付箋にできるファイルか
+function isPostFile(fullPath: string): boolean {
+  return checkFile(fullPath) === 'post';
+}
+
+// 付箋にできるファイルかを調べる。大きすぎるテキストと UTF-8 でないテキストは、その理由を返す。
+// 隠しファイル・フォルダ・バイナリなど、付箋にするつもりで置いたとは限らないものは 'ignored' にする
+function checkFile(fullPath: string): 'post' | 'ignored' | UnopenableReason {
   if (path.basename(fullPath).startsWith('.')) {
-    return false;
+    return 'ignored';
   }
 
   try {
     const stat = fs.statSync(fullPath);
-    if (!stat.isFile() || stat.size > MAX_POST_SIZE) {
-      return false;
+    if (!stat.isFile()) {
+      return 'ignored';
+    }
+    if (stat.size > MAX_POST_SIZE) {
+      return readHead(fullPath, BINARY_CHECK_SIZE).includes(0) ? 'ignored' : 'tooLarge';
     }
     // 空ファイル（新規作成した付箋）はテキストとして扱う
     if (stat.size === 0) {
-      return true;
+      return 'post';
     }
 
     const bytes = fs.readFileSync(fullPath);
     // NUL を含むものはバイナリとみなす（UTF-16 のテキストもここで外れる）
     if (bytes.includes(0)) {
-      return false;
+      return 'ignored';
     }
-    utf8.decode(bytes);
-    return true;
+    return isUtf8(bytes) ? 'post' : 'notUtf8';
   } catch {
-    // 読めない、または UTF-8 として不正
-    return false;
+    // 読めない（調べる前に消えたときなど）
+    return 'ignored';
+  }
+}
+
+// ファイルの先頭の size バイトだけを読む
+function readHead(fullPath: string, size: number): Uint8Array {
+  const fd = fs.openSync(fullPath, 'r');
+  try {
+    const buffer = Buffer.alloc(size);
+    return buffer.subarray(0, fs.readSync(fd, buffer, 0, size, 0));
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -531,7 +648,7 @@ export function isPostFile(fullPath: string): boolean {
 function openAll(post: PostManager): string[] {
   const fullPaths = fs.readdirSync(post.folder)
     .map((file) => path.join(post.folder, file))
-    .filter((fullPath) => isPostFile(fullPath));
+    .filter((fullPath) => post.canOpen(fullPath));
   const sorted = newestFirst(fullPaths);
   sorted.forEach((fullPath) => post.open(fullPath));
   return sorted.map((fullPath) => path.basename(fullPath));
