@@ -93,6 +93,23 @@ git tag -d v0.2.0
 
 すでにダウンロードした人がいるかもしれないので、同じバージョン番号で中身の違うものを出し直すより、バージョンを上げて出し直すほうが安全です。
 
+## GitHub Actions を更新する
+
+ワークフローで使う action は、バージョンをハッシュで固定し、コメントに版を書いています（例: `actions/checkout@3d3c42e… # v7.0.1`）。
+書き換えには [pinact](https://github.com/suzuki-shunsuke/pinact) を使います（入っていなければ `brew install pinact`）。
+
+```sh
+export GITHUB_TOKEN=$(gh auth token)   # GitHub API の回数制限を避ける
+pinact run -u --min-age 7              # 最新の版に上げて、ハッシュで固定する
+pinact run --check --verify            # ハッシュとコメントの版が合っているか確かめる
+git diff .github/workflows
+```
+
+- `--min-age 7` は、公開から 7 日たっていない版を避ける指定です。
+- メジャーバージョンも上がるので、上がったものはリリースノートで互換性のない変更を確かめます。
+- 新しい action を足すときは `@v4` のように書いてから `pinact run` を実行すると、版を上げずにハッシュに置き換わります。
+- `pages.yml` は変更を main に push すると動きます。`release.yml` が動くのは次のリリースのときなので、そのときは `gh run watch` で最後まで見ます。
+
 ## 補足
 
 - **紹介ページの Download リンク**は `releases/latest/download/markit-mac-arm64.zip` で、常に最新のリリースを指します。
