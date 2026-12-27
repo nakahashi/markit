@@ -10,6 +10,8 @@ interface Instance extends PostState {
   path: string;
   // 入力したがまだ保存していない内容（フォーカスを外したときに保存する）
   draft?: string;
+  // 最後に保存したときのファイルのサイズと更新日時。外での変更と、自分で保存したものを見分ける
+  saved?: {size: number; mtimeMs: number};
 }
 
 // メニューから付箋に戻せる、アーカイブした付箋
@@ -228,9 +230,17 @@ export default class PostManager {
       }
     });
 
-    // 付箋ファイルの変更を画面へ反映し、削除されたら付箋を閉じる
+    // 付箋ファイルの変更を画面へ反映し、削除されたり大きくなりすぎたりしたら付箋を閉じる
     const fileWatcher = watch(fullPath);
     fileWatcher.on('change', () => {
+      // アプリごと固まらないよう、読む前に確かめる
+      if (isTooLarge(instance)) {
+        delete instance.draft;
+        if (!window.isDestroyed()) {
+          window.close();
+        }
+        return;
+      }
       const content = readPost(fullPath);
       // 読めなかったとき（保存の途中で一瞬消えたときなど）は、表示を消さないよう送らない
       if (content !== null && !window.isDestroyed()) {
@@ -289,11 +299,16 @@ export default class PostManager {
   // 付箋の画面(webContents)からのIPCを受け付ける
   registerIpc(ipcMain: IpcMain) {
     ipcMain.handle('post:init', (e): PostInit => {
-      const {instance} = resolve(e.sender);
-      // 読めなかったときは空の付箋として表示する
+      const {window, instance} = resolve(e.sender);
+      // 開いてから画面の準備ができるまでに大きくなったとき。監視では変更として届かないことがある
+      const tooLarge = isTooLarge(instance);
+      if (tooLarge) {
+        window.close();
+      }
       const file = path.basename(instance.path);
       return {
-        content: readPost(instance.path) ?? '',
+        // 読めなかったときは空の付箋として表示する
+        content: (tooLarge ? null : readPost(instance.path)) ?? '',
         autoResize: instance.autoResize,
         fileName: isMarkitPost(file) ? null : file,
         markdown: isMarkdown(file),
@@ -304,7 +319,7 @@ export default class PostManager {
     ipcMain.on('post:save', (e, content: string) => {
       const {instance} = resolve(e.sender);
       delete instance.draft;
-      savePost(instance.path, content);
+      savePost(instance, content);
     });
     // 入力のたびに届く。ファイルには書かず、終了時などに保存するため覚えておくだけ
     ipcMain.on('post:draft', (e, content: string) => {
@@ -334,10 +349,10 @@ export default class PostManager {
     try {
       // 未保存の編集も含めて残す
       if (instance.draft !== undefined) {
-        savePost(instance.path, instance.draft);
+        savePost(instance, instance.draft);
         delete instance.draft;
       }
-      if (readPost(instance.path) === '') {
+      if (fs.statSync(instance.path, {throwIfNoEntry: false})?.size === 0) {
         // 空の付箋は残さない
         fs.rmSync(instance.path, {force: true});
       } else if (fs.existsSync(instance.path)) {
@@ -561,11 +576,29 @@ function readPost(fullPath: string): string | null {
 }
 
 // 中身が変わったときだけ書き込む（更新日時を変えないため）。
-// ファイルがなくなっていたら（外で削除・移動されたなど）作り直さない
-function savePost(fullPath: string, content: string) {
-  const current = readPost(fullPath);
+// ファイルがなくなっていたら（外で削除・移動されたなど）作り直さない。
+// 外で大きくなりすぎていたら、前の内容で上書きしないよう書き込まない（付箋は監視のほうで閉じる）
+function savePost(instance: Instance, content: string) {
+  if (isTooLarge(instance)) {
+    return;
+  }
+  const current = readPost(instance.path);
   if (current !== null && current !== content) {
-    fs.writeFileSync(fullPath, content);
+    fs.writeFileSync(instance.path, content);
+    const {size, mtimeMs} = fs.statSync(instance.path);
+    instance.saved = {size, mtimeMs};
+  }
+}
+
+// 開いている付箋のファイルが、外での変更で最大サイズを超えたか。
+// 付箋に入力して保存した内容で超えたときは、書いている付箋が消えないよう含めない
+function isTooLarge({path: fullPath, saved}: Instance): boolean {
+  try {
+    const {size, mtimeMs} = fs.statSync(fullPath);
+    return size > MAX_POST_SIZE && !(size === saved?.size && mtimeMs === saved.mtimeMs);
+  } catch {
+    // なくなっているとき
+    return false;
   }
 }
 
@@ -630,7 +663,7 @@ function saveDrafts() {
   for (const window of windows) {
     const instance = instances.get(window);
     if (instance?.draft !== undefined) {
-      savePost(instance.path, instance.draft);
+      savePost(instance, instance.draft);
       delete instance.draft;
     }
   }

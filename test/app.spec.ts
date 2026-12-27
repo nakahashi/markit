@@ -98,6 +98,60 @@ test.describe('付箋になるファイルの判定', () => {
   });
 });
 
+test.describe('開いた後に 1MB を超えたファイル', () => {
+  const large = 'a'.repeat(1024 * 1024 + 1);
+  test.use({initialPosts: {'memo.txt': 'memo', 'other.txt': 'other'}});
+
+  const openMemo = async (app: ElectronApplication) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    let memo: Page | undefined;
+    await expect.poll(async () => {
+      const titles = await Promise.all(app.windows().map((page) => page.locator('.file-name').textContent()));
+      memo = app.windows()[titles.indexOf('memo.txt')];
+      return memo !== undefined;
+    }).toBe(true);
+    return memo!;
+  };
+
+  test('外で超えたら付箋を閉じ、未保存の編集で上書きしないこと', async ({app, postsDir}) => {
+    const memo = await openMemo(app);
+    await memo.locator('#editor').fill('編集中');
+
+    fs.writeFileSync(path.join(postsDir, 'memo.txt'), large);
+
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(fs.readFileSync(path.join(postsDir, 'memo.txt'), 'utf8') === large).toBe(true);
+  });
+
+  test('変更に気づく前に保存しても、上書きしないこと', async ({app, postsDir}) => {
+    await openMemo(app);
+
+    // 監視の通知が割り込まないよう、メインプロセスで書き換えと保存を続けて行う
+    await app.evaluate(({BrowserWindow, ipcMain}, {file, content}) => {
+      process.getBuiltinModule('fs').writeFileSync(file, content);
+      for (const {webContents} of BrowserWindow.getAllWindows()) {
+        ipcMain.emit('post:save', {sender: webContents}, '編集中');
+      }
+    }, {file: path.join(postsDir, 'memo.txt'), content: large});
+
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(fs.readFileSync(path.join(postsDir, 'memo.txt'), 'utf8') === large).toBe(true);
+    // 大きくなっていない付箋には保存されること
+    expect(fs.readFileSync(path.join(postsDir, 'other.txt'), 'utf8')).toBe('編集中');
+  });
+
+  test('付箋に入力して超えたときは、保存して付箋を閉じないこと', async ({app, postsDir}) => {
+    const memo = await openMemo(app);
+    await memo.locator('#editor').fill(large);
+    await memo.locator('#editor').blur();
+
+    await expect.poll(() => fs.statSync(path.join(postsDir, 'memo.txt')).size).toBe(large.length);
+    // 自分で保存した変更の通知が届くのを待つ
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(await windowCount(app)).toBe(2);
+  });
+});
+
 test.describe('JavaScript のオブジェクトが元から持つ名前のファイル', () => {
   // ['__proto__'] と書かないと、キーではなくプロトタイプの指定になる
   test.use({initialPosts: {constructor: 'a', toString: 'b', ['__proto__']: 'c', 'memo.txt': 'd'}});
