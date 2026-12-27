@@ -35,10 +35,19 @@ open lib/bin/markit-darwin-arm64/markit.app
 ### 2. リリースする
 
 ```sh
-npm version patch   # 0.1.1 → 0.1.2。minor や 0.2.0 のような指定もできる
+npm version patch
 ```
 
-これだけで次のことが順に行われます（`package.json` の `preversion` / `version` / `postversion`）。
+`npm version` の後ろには、上げ方かバージョン番号を書きます。今が 0.1.1 なら次のようになります。
+
+| コマンド | 結果 | 使う場面の目安 |
+|---|---|---|
+| `npm version patch` | 0.1.1 → 0.1.2 | 不具合の修正や小さな改善 |
+| `npm version minor` | 0.1.1 → 0.2.0 | 機能の追加 |
+| `npm version major` | 0.1.1 → 1.0.0 | 大きな区切り、互換性のない変更 |
+| `npm version 0.5.0` | 0.1.1 → 0.5.0 | 番号を自分で決めたいとき |
+
+実行すると、次のことが順に行われます（`package.json` の `preversion` / `version` / `postversion`）。
 
 1. 未コミットの変更がないこと、main にいること、origin/main に遅れていないことを確かめる（違えば止まる）
 2. `npm test`（失敗すれば止まる）
