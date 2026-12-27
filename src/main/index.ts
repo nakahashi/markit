@@ -55,7 +55,7 @@ app.on('ready', () => {
   postManager.start(status);
 
   if (process.platform !== 'darwin') {
-    tray = new Tray(path.join(__dirname, '../../icons/tag-32.png'));
+    tray = new Tray(path.join(__dirname, '../../icons/tray.png'));
     tray.setToolTip(app.name);
   }
   updateMenu();

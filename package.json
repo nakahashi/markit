@@ -12,6 +12,7 @@
     "pac": "electron-vite build && electron-packager . markit --out=lib/bin --platform=darwin --arch=arm64 --icon=icons/note.icns --overwrite --ignore=\"^/(?!(out|package\\\\.json)(/|$))\" && codesign --force --deep --sign - lib/bin/markit-darwin-arm64/markit.app",
     "dist": "npm run pac && rm -f lib/markit-mac-arm64.dmg && appdmg dmg/appdmg.json lib/markit-mac-arm64.dmg",
     "dmg:background": "electron dmg/render-background.cjs",
+    "icons": "electron icons/render-icons.cjs",
     "test": "npm run typecheck && npm run lint && electron-vite build && playwright test",
     "preversion": "test \"$(git branch --show-current)\" = main && git fetch origin main && git merge-base --is-ancestor origin/main HEAD || { echo 'main ブランチで、origin/main を取り込んだ状態で実行してください' >&2; exit 1; }; npm test",
     "version": "sed -i '' -E \"s/^(- 対象バージョン: )[^(（]+/\\1$npm_package_version/\" docs/spec.md && git add docs/spec.md",

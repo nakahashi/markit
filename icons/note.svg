@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2F6486"/>
+      <stop offset="1" stop-color="#86BCCB"/>
+    </linearGradient>
+    <linearGradient id="note" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF9A8"/>
+      <stop offset="1" stop-color="#FFE765"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFBD0"/>
+      <stop offset=".5" stop-color="#E9C93F"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#000" flood-opacity=".3"/>
+    </filter>
+  </defs>
+  <!-- 土台。macOS のアイコンに合わせて周りに 100 ずつ余白を取る -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#base)" filter="url(#shadow)"/>
+  <g transform="translate(512 512) rotate(-6)">
+    <!-- 付箋と、右下のめくれ -->
+    <path fill="url(#note)" filter="url(#shadow)" d="M-260 -290H260q30 0 30 30V160L160 290H-260q-30 0 -30 -30V-260q0 -30 30 -30z"/>
+    <path fill="url(#fold)" d="M290 160H190q-30 0 -30 30V290z"/>
+    <!-- M↓ -->
+    <g transform="translate(0 -10) scale(.8)" fill="none" stroke="#5A4A12" stroke-width="54" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M-240 115V-115L-140 10L-40 -115V115"/>
+      <path d="M150 -115V110M60 25L150 115L240 25"/>
+    </g>
+  </g>
+</svg>

@@ -118,6 +118,7 @@ git diff .github/workflows
 - **dmg を手元で作るだけ**なら `npm run dist`。`lib/` に出力します（git の管理対象外）。
 - **dmg の見た目**は `dmg/` にあります。アイコンの位置とウィンドウの大きさは `appdmg.json`、背景の説明文は `background.html` です。
   `background.html` を直したら `npm run dmg:background` で PNG を作り直し、PNG もコミットします。
+- **アイコン**の元の絵は `icons/note.svg` です。直したら `npm run icons` でアプリ・Windows のトレイ・紹介ページ用の画像を作り直し、画像もコミットします。
 - **バンドルに入るもの**は `out/` と `package.json` だけです（`npm run pac` の `--ignore` で絞っています）。
   `posts/` などの実データが入らないようにするためなので、この指定は外さないでください。
   中身は `npx @electron/asar list lib/bin/markit-darwin-arm64/markit.app/Contents/Resources/app.asar` で確かめられます。
