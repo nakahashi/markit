@@ -1,0 +1,12 @@
+{
+  "title": "markit",
+  "icon": "../icons/note.icns",
+  "background": "background.png",
+  "icon-size": 96,
+  "format": "ULMO",
+  "window": {"size": {"width": 660, "height": 528}},
+  "contents": [
+    {"x": 190, "y": 135, "type": "file", "path": "../lib/bin/markit-darwin-arm64/markit.app"},
+    {"x": 470, "y": 135, "type": "link", "path": "/Applications"}
+  ]
+}

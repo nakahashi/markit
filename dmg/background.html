@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<!-- dmg を開いたときのウィンドウの背景。直したら `npm run dmg:background` で PNG を作り直す -->
+<html lang="ja">
+<meta charset="utf-8">
+<title>markit dmg background</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    width: 660px; height: 500px; overflow: hidden; position: relative;
+    background: #f4f1e8; color: #333;
+    font-family: "Hiragino Sans", sans-serif; font-size: 13px; line-height: 1.6;
+  }
+  h1 { position: absolute; top: 22px; width: 100%; text-align: center; font-size: 17px; }
+  svg { position: absolute; left: 285px; top: 118px; }
+  section {
+    position: absolute; left: 30px; right: 30px; top: 248px; height: 226px;
+    padding: 16px 24px; background: #fff6b8; border: 1px solid #e3d57c; border-radius: 6px;
+  }
+  h2 { font-size: 15px; }
+  p { color: #555; font-size: 12px; }
+  ol { margin: 8px 0 8px; padding: 0; list-style: none; counter-reset: n; }
+  li { position: relative; padding-left: 30px; margin-bottom: 7px; counter-increment: n; }
+  li::before {
+    content: counter(n); position: absolute; left: 0; top: 0; width: 20px; height: 20px;
+    border-radius: 50%; background: #d9822b; color: #fff; font-size: 12px; font-weight: 700;
+    line-height: 20px; text-align: center;
+  }
+  b { font-weight: 700; }
+</style>
+<h1>markit を「アプリケーション」へドラッグ</h1>
+<svg width="90" height="44" fill="none" stroke="#d9822b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M6 22H82M64 6l18 16-18 16"/>
+</svg>
+<section>
+  <h2>「開いていません」などと出て起動できないとき</h2>
+  <p>Apple の署名をしていないためです。最初の 1 回だけ、次の操作で許可してください。</p>
+  <ol>
+    <li>警告は<b>「完了」</b>（または「キャンセル」）で閉じる ※「ゴミ箱に入れる」は押さない</li>
+    <li>アップルメニュー &gt; <b>システム設定</b> &gt; <b>プライバシーとセキュリティ</b> を開く</li>
+    <li>下のほうの「セキュリティ」にある、markit の<b>「このまま開く」</b>を押す</li>
+    <li>確認でもう一度<b>「このまま開く」</b>を押し、パスワードか Touch ID で許可する</li>
+  </ol>
+  <p>「このまま開く」が見つからないときは、markit をもう一度開いてから設定を見直してください。</p>
+</section>
+</html>

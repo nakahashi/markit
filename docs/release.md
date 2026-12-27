@@ -6,8 +6,8 @@ macOS（Apple Silicon）版を GitHub Releases に置く手順です。Windows �
 
 1. タグと `package.json` の `version` が一致するか確かめる（違えば止まる）
 2. `npm test`（型チェック・lint・ビルド・E2E）
-3. `npm run dist` で `markit-mac-arm64.zip` を作る
-4. タグ名でリリースを作り、zip を添付する。リリースノートは前のタグからの変更から自動で作る
+3. `npm run dist` で `markit-mac-arm64.dmg` を作る
+4. タグ名でリリースを作り、dmg を添付する。リリースノートは前のタグからの変更から自動で作る
 
 ## 手順
 
@@ -27,6 +27,7 @@ npm test
 ```sh
 npm run dist
 open lib/bin/markit-darwin-arm64/markit.app
+open lib/markit-mac-arm64.dmg   # 背景の説明とアイコンの位置を見る
 ```
 
 - 配布版の付箋フォルダは `~/Documents/markit`、状態ファイルは `~/Library/Application Support/markit/status.json` です。
@@ -112,12 +113,14 @@ git diff .github/workflows
 
 ## 補足
 
-- **紹介ページの Download リンク**は `releases/latest/download/markit-mac-arm64.zip` で、常に最新のリリースを指します。
-  リリースのたびに直す必要はありませんが、zip の名前を変えるとリンクが切れます。
-- **zip を手元で作るだけ**なら `npm run dist`。`lib/` に出力します（git の管理対象外）。
+- **紹介ページの Download リンク**は `releases/latest/download/markit-mac-arm64.dmg` で、常に最新のリリースを指します。
+  リリースのたびに直す必要はありませんが、dmg の名前を変えるとリンクが切れます。
+- **dmg を手元で作るだけ**なら `npm run dist`。`lib/` に出力します（git の管理対象外）。
+- **dmg の見た目**は `dmg/` にあります。アイコンの位置とウィンドウの大きさは `appdmg.json`、背景の説明文は `background.html` です。
+  `background.html` を直したら `npm run dmg:background` で PNG を作り直し、PNG もコミットします。
 - **バンドルに入るもの**は `out/` と `package.json` だけです（`npm run pac` の `--ignore` で絞っています）。
   `posts/` などの実データが入らないようにするためなので、この指定は外さないでください。
   中身は `npx @electron/asar list lib/bin/markit-darwin-arm64/markit.app/Contents/Resources/app.asar` で確かめられます。
 - **署名**: Apple の Developer ID による署名・公証はしておらず、アドホック署名だけです。
-  利用者は初回起動時に「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押す必要があります（README に記載）。
+  利用者は初回起動時に「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押す必要があります（README と dmg の背景に記載）。
 - **Intel Mac 版・Windows 版**は作っていません。対応 OS の扱いは [外部仕様](spec.md) の 5 章を参照してください。

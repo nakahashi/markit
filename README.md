@@ -18,8 +18,8 @@ markitはWindows、Macで動作します。
 
 macOS 13（Ventura）以降が必要です。
 
-1. [Releases](https://github.com/nakahashi/markit/releases) から `markit-mac-arm64.zip` をダウンロードして展開し、`markit.app` を「アプリケーション」フォルダへ移します。
-2. 初回は開こうとするとブロックされます（Apple の署名をしていないため）。「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押すと起動できます。
+1. [Releases](https://github.com/nakahashi/markit/releases) から `markit-mac-arm64.dmg` をダウンロードして開き、`markit` を「アプリケーション」フォルダへドラッグします。
+2. 初回は開こうとするとブロックされます（Apple の署名をしていないため）。「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押すと起動できます。手順は dmg を開いたウィンドウにも書いてあります。
 
 付箋は `~/Documents/markit` に保存されます。
 
