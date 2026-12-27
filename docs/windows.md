@@ -22,6 +22,7 @@ macOS ではショートカットで行える操作のうち、Windows では次
 - **トレイアイコン**: 起動時に `icons/tray.png` を読むが、`npm run pac` の `--ignore` は `out/` と `package.json` 以外を除く。同じ設定で Windows 版を作るとアイコンが入らず、起動に失敗するおそれがある。
 - **アプリのアイコン**: macOS 用の `.icns` しかない。Windows 用の `.ico` を作る。
 - **リリース**: Windows 版をビルドして GitHub Releases に置く手順がない。
+- **画像の読み込み**: Markdown の画像の書き方しだいで、付箋を開いただけで外部のサーバーに接続するおそれがある。[セキュリティの課題](security.md) の 3 を直す。
 - **動作確認**: Windows の実機での確認と、Windows での自動テストの方法を決める。
 
 ## 文書の食い違い
