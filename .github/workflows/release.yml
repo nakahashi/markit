@@ -29,11 +29,20 @@ jobs:
             exit 1
           fi
 
+      # リリースノートがないまま公開しないようにする
+      - name: Check release notes
+        run: |
+          if [ ! -s "docs/releases/$GITHUB_REF_NAME.md" ]; then
+            echo "リリースノート docs/releases/$GITHUB_REF_NAME.md がありません" >&2
+            exit 1
+          fi
+
       - run: npm test
 
       - run: npm run dist
 
+      # --generate-notes は、ノートの後ろに前のタグからの変更へのリンクを足す
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" lib/markit-mac-arm64.dmg --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" lib/markit-mac-arm64.dmg --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --generate-notes

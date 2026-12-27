@@ -4,10 +4,10 @@ macOS（Apple Silicon）版を GitHub Releases に置く手順です。Windows �
 
 `v*` のタグを push すると、GitHub Actions（[.github/workflows/release.yml](../.github/workflows/release.yml)）が次を行います。
 
-1. タグと `package.json` の `version` が一致するか確かめる（違えば止まる）
+1. タグと `package.json` の `version` が一致し、リリースノートのファイルがあるか確かめる（違えば止まる）
 2. `npm test`（型チェック・lint・ビルド・E2E）
 3. `npm run dist` で `markit-mac-arm64.dmg` を作る
-4. タグ名でリリースを作り、dmg を添付する。リリースノートは前のタグからの変更から自動で作る
+4. タグ名でリリースを作り、dmg を添付する。リリースノートは `docs/releases/<タグ名>.md` の内容に、前のタグからの変更へのリンクを自動で足したものになる
 
 ## 手順
 
@@ -33,7 +33,14 @@ open lib/markit-mac-arm64.dmg   # 背景の説明とアイコンの位置を見�
 - 配布版の付箋フォルダは `~/Documents/markit`、状態ファイルは `~/Library/Application Support/markit/status.json` です。
   手元の `npm start` と同じ状態ファイルを使うので、前回 `npm start` で使ったフォルダが開くことがあります。
 
-### 2. リリースする
+### 2. リリースノートを書く
+
+次のバージョンの番号で `docs/releases/v0.1.4.md` のようなファイルを作り、コミットします。前の版のファイルを写して直すと楽です。
+
+- ダウンロードする人に向けて、何が変わったか、更新のしかた、動作環境を書きます。
+- 前のタグからの変更へのリンク（Full Changelog）は自動で付くので書きません。
+
+### 3. リリースする
 
 ```sh
 npm version patch
@@ -50,25 +57,25 @@ npm version patch
 
 実行すると、次のことが順に行われます（`package.json` の `preversion` / `version` / `postversion`）。
 
-1. 未コミットの変更がないこと、main にいること、origin/main に遅れていないことを確かめる（違えば止まる）
+1. 未コミットの変更がないこと、main にいること、origin/main に遅れていないこと、リリースノートがコミットされていることを確かめる（違えば止まる）
 2. `npm test`（失敗すれば止まる）
 3. `package.json`・`package-lock.json`・`docs/spec.md` のバージョンを書き換える
 4. コミット（`🆙 v0.1.2`。書式は `.npmrc` の `message`）とタグを作る
 5. main とタグを push する
 
 タグが push されるとワークフローが動き、成功するとリリースが**公開**されます（下書きにはなりません）。
-途中に確認は入らないので、手順 1 を済ませてから実行してください。
+途中に確認は入らないので、手順 1 と 2 を済ませてから実行してください。
 
 - push だけ失敗したときは、コミットとタグはできています。原因を直して `git push --atomic origin main v0.1.2` を実行します。
 
-### 3. 結果を確かめる
+### 4. 結果を確かめる
 
 ```sh
 gh run watch                 # ワークフローの進み具合を見る
 gh release view v0.2.0       # リリースと添付ファイルを確かめる
 ```
 
-- 必要ならリリースノートを GitHub の画面か `gh release edit v0.2.0 --notes-file <ファイル>` で書き直します。
+- 公開した後にリリースノートを直すときは、GitHub の画面か `gh release edit` を使い、`docs/releases/` のファイルも合わせます。
 
 ## 失敗したとき
 
