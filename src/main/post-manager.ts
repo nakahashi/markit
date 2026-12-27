@@ -38,7 +38,8 @@ export default class PostManager {
   onSettingsChange: () => void = () => {};
   // 付箋の本文を右クリックしたときに呼ばれる
   onContextMenu: (window: BrowserWindow, params: ContextMenuParams) => void = () => {};
-  #all: Record<string, Instance> = {};
+  // ファイル名ごとの状態。constructor や __proto__ という名前のファイルもあり得るので、オブジェクトではなく Map にする
+  #all = new Map<string, Instance>();
   #maxPosts = 0;
   #confirmPermanentDelete = true;
   #archiveNoticeShown = false;
@@ -48,9 +49,9 @@ export default class PostManager {
 
   // firstRun は初めての起動か。付箋フォルダが空なら、使い方の付箋を作る
   start(status: AppStatus, firstRun: boolean) {
-    const all: Record<string, Instance> = {};
-    for (const file in status.posts) {
-      all[file] = {...newInstance(), ...status.posts[file]};
+    const all = new Map<string, Instance>();
+    for (const [file, state] of Object.entries(status.posts)) {
+      all.set(file, {...newInstance(), ...state});
     }
 
     this.folder = status.folder;
@@ -62,15 +63,15 @@ export default class PostManager {
 
     if (firstRun && isEmptyFolder(this.folder)) {
       fs.writeFileSync(path.join(this.folder, GUIDE_FILE), GUIDE_CONTENT);
-      this.#all[GUIDE_FILE] = {...newInstance(), bounds: {...GUIDE_SIZE}};
+      this.#all.set(GUIDE_FILE, {...newInstance(), bounds: {...GUIDE_SIZE}});
     }
 
     const files = openAll(this);
 
     // もう存在しない付箋の状態は捨てる（表示待ちのものは残す）
-    for (const file in this.#all) {
+    for (const file of this.#all.keys()) {
       if (!files.includes(file)) {
-        delete this.#all[file];
+        this.#all.delete(file);
       }
     }
   }
@@ -82,7 +83,7 @@ export default class PostManager {
     closeAll();
 
     this.folder = folder;
-    this.#all = {};
+    this.#all = new Map();
     ensureFolder(this.folder);
 
     openAll(this);
@@ -100,16 +101,16 @@ export default class PostManager {
   // 状態ファイルに書き込む、いまの状態
   get status(): AppStatus {
     // 書き込むのは開いている付箋と表示待ちの付箋の状態だけ（表示待ちのうち、待っている間に消えたものは除く）
-    const posts: Record<string, PostState> = {};
+    const posts = new Map<string, PostState>();
     const fullPaths = [
       ...windows.map((window) => instances.get(window)?.path ?? ''),
       ...this.#waiting.filter((fullPath) => isPostFile(fullPath))
     ];
     for (const fullPath of fullPaths) {
       const file = path.basename(fullPath);
-      const instance = this.#all[file];
+      const instance = this.#all.get(file);
       if (instance) {
-        posts[file] = {autoResize: instance.autoResize, bounds: instance.bounds};
+        posts.set(file, {autoResize: instance.autoResize, bounds: instance.bounds});
       }
     }
 
@@ -118,7 +119,7 @@ export default class PostManager {
       maxPosts: this.#maxPosts,
       confirmPermanentDelete: this.#confirmPermanentDelete,
       archiveNoticeShown: this.#archiveNoticeShown,
-      posts
+      posts: Object.fromEntries(posts)
     };
   }
 
@@ -160,7 +161,7 @@ export default class PostManager {
 
     let width = 200, height = 200;
     const file = path.basename(fullPath);
-    let instance = this.#all[file];
+    let instance = this.#all.get(file);
     let bounds: Partial<Electron.Rectangle> | undefined;
 
     if (instance && instance.bounds.width && instance.bounds.height) {
@@ -169,7 +170,7 @@ export default class PostManager {
       height = instance.bounds.height;
     } else {
       instance = newInstance();
-      this.#all[file] = instance;
+      this.#all.set(file, instance);
     }
 
     const window = new BrowserWindow({
@@ -249,8 +250,8 @@ export default class PostManager {
       windows = windows.filter((win) => win !== window);
       // 閉じた付箋の状態は捨てる。同じ名前で作り直した付箋に、前の位置やサイズを引き継がないため。
       // 付箋フォルダを変更したあとに届いたときは、新しいフォルダの同じ名前の付箋の状態を消さないよう、自分の状態のときだけ消す
-      if (this.#all[file] === instance) {
-        delete this.#all[file];
+      if (this.#all.get(file) === instance) {
+        this.#all.delete(file);
       }
       this.#openWaiting();
     });

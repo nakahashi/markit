@@ -98,6 +98,37 @@ test.describe('付箋になるファイルの判定', () => {
   });
 });
 
+test.describe('JavaScript のオブジェクトが元から持つ名前のファイル', () => {
+  // ['__proto__'] と書かないと、キーではなくプロトタイプの指定になる
+  test.use({initialPosts: {constructor: 'a', toString: 'b', ['__proto__']: 'c', 'memo.txt': 'd'}});
+
+  test('ほかのファイルと同じように付箋になり、起動中に追加したファイルも開くこと', async ({app, post, postsDir}) => {
+    // フォルダの監視が始まる前に書くと追加とみなされないので、画面の読み込みを待つ
+    await expect(post.locator('#editor')).not.toHaveValue('');
+    await expect.poll(() => windowCount(app)).toBe(4);
+    fs.writeFileSync(path.join(postsDir, 'valueOf'), 'e');
+    await expect.poll(() => windowCount(app)).toBe(5);
+  });
+
+  test('位置とサイズを次回の起動に引き継ぐこと', async ({launch}) => {
+    const allSizes = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) =>
+      BrowserWindow.getAllWindows().map((window) => window.getSize()));
+
+    const expected = [[310, 260], [310, 260], [310, 260], [310, 260]];
+
+    let app = await launch();
+    await expect.poll(() => windowCount(app)).toBe(4);
+    await app.evaluate(({BrowserWindow}) =>
+      BrowserWindow.getAllWindows().forEach((window) => window.setSize(310, 260)));
+    await expect.poll(() => allSizes(app)).toEqual(expected);
+    await app.close();
+
+    app = await launch();
+    await expect.poll(() => allSizes(app)).toEqual(expected);
+    await app.close();
+  });
+});
+
 test('markit 付箋のヘッダーにはファイル名を表示せず、マークだけを表示すること', async ({post}) => {
   await expect(post.locator('.file-name')).toHaveText('');
   // post_0.txt なのでテキストのマークを出す
