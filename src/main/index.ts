@@ -101,7 +101,7 @@ function addPost(extension: NewPostExtension = 'md') {
   void dialog.showMessageBox({
     type: 'info',
     message: `表示できる付箋は ${postManager.maxPosts} 枚までです。`,
-    detail: '不要な付箋を削除すると、新しい付箋を作れます。'
+    detail: '使い終わった付箋をアーカイブするかゴミ箱に移すと、新しい付箋を作れます。'
   });
 }
 
@@ -126,8 +126,9 @@ function updateMenu() {
   }
 }
 
-// × ボタンはゴミ箱に移す
-ipcMain.on('remove-post', (e) => void postManager.trash(e.sender));
+// ヘッダーのボタン
+ipcMain.on('archive-post', (e) => postManager.archive(e.sender));
+ipcMain.on('trash-post', (e) => void postManager.trash(e.sender));
 
 // フォーカスのある付箋に対して action を行う。付箋にフォーカスがなければ何もしない
 function withFocusedPost(action: (webContents: WebContents) => void | Promise<void>) {
@@ -159,9 +160,10 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
 
   Menu.buildFromTemplate([
     ...editItems,
-    { label: '削除', click: run((w) => postManager.trash(w)) },
     { label: 'アーカイブ', click: run((w) => postManager.archive(w)) },
-    { label: '完全に削除', click: run(deletePermanently) }
+    { label: 'ゴミ箱に移す', click: run((w) => postManager.trash(w)) },
+    { type: 'separator' },
+    { label: '完全に削除...', click: run(deletePermanently) }
   ]).popup({window});
 }
 
@@ -219,6 +221,7 @@ function createMenu() {
         { label: '設定...', accelerator: 'Cmd+,', click: () => settingsWindow.open() },
         { type: 'separator' },
         { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
+        { label: 'アーカイブを開く', click: () => void postManager.openArchive() },
         { label: '終了', accelerator: 'Cmd+Q', click: () => app.quit() }
       ]
     },
@@ -228,9 +231,10 @@ function createMenu() {
         { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost('md') },
         { label: '新しいテキストの付箋', accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
         { type: 'separator' },
-        { label: '削除', accelerator: 'Cmd+W', click: closeOrTrash },
-        { label: 'アーカイブ', accelerator: 'Alt+Cmd+A', click: () => withFocusedPost((w) => postManager.archive(w)) },
-        { label: '完全に削除', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost(deletePermanently) }
+        { label: 'アーカイブ', accelerator: 'Cmd+Enter', click: () => withFocusedPost((w) => postManager.archive(w)) },
+        { label: 'ゴミ箱に移す', accelerator: 'Cmd+W', click: closeOrTrash },
+        { type: 'separator' },
+        { label: '完全に削除...', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost(deletePermanently) }
       ]
     },
     {
@@ -282,6 +286,7 @@ function createTrayMenu() {
     { label: '新しいテキストの付箋', click: () => addPost('txt') },
     { label: '設定...', click: () => settingsWindow.open() },
     { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
+    { label: 'アーカイブを開く', click: () => void postManager.openArchive() },
     { label: '終了', click: () => app.quit() }
   ];
 

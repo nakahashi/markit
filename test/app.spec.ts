@@ -372,7 +372,8 @@ test.describe('ファイル名が長いとき', () => {
       ({scrollWidth: el.scrollWidth, clientWidth: el.clientWidth}));
     expect(scrollWidth).toBeGreaterThan(clientWidth);
     // ボタンを押し出さずにヘッダーの中に収まっていること
-    await expect(post.locator('.fa-remove')).toBeInViewport({ratio: 1});
+    await expect(post.locator('.fa-archive')).toBeInViewport({ratio: 1});
+    await expect(post.locator('.fa-trash-o')).toBeInViewport({ratio: 1});
   });
 });
 
@@ -420,8 +421,8 @@ test('+ボタンで新しい付箋が追加されること', async ({app, post, 
 });
 
 test.describe('削除', () => {
-  test('×ボタンで付箋が閉じ、ファイルがゴミ箱に移ること', async ({app, post, postsDir, trashDir}) => {
-    await post.locator('.fa-remove').click();
+  test('ゴミ箱のボタンで付箋が閉じ、ファイルがゴミ箱に移ること', async ({app, post, postsDir, trashDir}) => {
+    await post.locator('.fa-trash-o').click();
 
     await expect.poll(() => windowCount(app)).toBe(0);
     expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
@@ -430,12 +431,12 @@ test.describe('削除', () => {
     expect(fs.existsSync(path.join(postsDir, '.trash'))).toBe(false);
   });
 
-  test('メニューの「削除」は Cmd+W で、未保存の編集を保存してからゴミ箱に移すこと', async ({app, post, postsDir, trashDir}) => {
-    expect(await menuAccelerator(app, '削除')).toBe('Cmd+W');
+  test('メニューの「ゴミ箱に移す」は Cmd+W で、未保存の編集を保存してからゴミ箱に移すこと', async ({app, post, postsDir, trashDir}) => {
+    expect(await menuAccelerator(app, 'ゴミ箱に移す')).toBe('Cmd+W');
     // フォーカスを外さないので、編集はまだファイルに書かれていない
     await post.locator('#editor').fill('edited');
     await focusFirstWindow(app);
-    await clickMenu(app, '削除');
+    await clickMenu(app, 'ゴミ箱に移す');
 
     await expect.poll(() => windowCount(app)).toBe(0);
     expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(false);
@@ -454,7 +455,7 @@ test.describe('削除', () => {
       }});
     });
 
-    await post.locator('.fa-remove').click();
+    await post.locator('.fa-trash-o').click();
 
     await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'messages')))
       .toEqual(['「post_0.txt」をゴミ箱に移せませんでした。']);
@@ -464,7 +465,7 @@ test.describe('削除', () => {
 
   for (const [button, response, removed] of [['削除', 0, true], ['キャンセル', 1, false]] as const) {
     test(`メニューの「完全に削除」は Shift+Cmd+D で、確認で「${button}」を選ぶと${removed ? 'ゴミ箱に移さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir, trashDir}) => {
-      expect(await menuAccelerator(app, '完全に削除')).toBe('Shift+Cmd+D');
+      expect(await menuAccelerator(app, '完全に削除...')).toBe('Shift+Cmd+D');
       await app.evaluate(({dialog}, answer) => {
         const messages: string[] = [];
         Reflect.set(globalThis, 'messages', messages);
@@ -474,7 +475,7 @@ test.describe('削除', () => {
         }});
       }, response);
       await focusFirstWindow(app);
-      await clickMenu(app, '完全に削除');
+      await clickMenu(app, '完全に削除...');
 
       await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'messages')))
         .toEqual(['「post_0.txt」を完全に削除しますか？']);
@@ -500,7 +501,7 @@ test.describe('削除', () => {
     const message = (file: string) => `「${file}」を完全に削除しますか？ [今後はこのダイアログを表示しない]`;
     const deletePost = async (app: ElectronApplication, content: string) => {
       await focusPost(app, await findPost(app, content));
-      await clickMenu(app, '完全に削除');
+      await clickMenu(app, '完全に削除...');
     };
 
     test('付けて「削除」を選ぶと、以後は確認せずに消し、次回起動時も確認しないこと', async ({launch, postsDir}, testInfo) => {
@@ -550,30 +551,60 @@ test.describe('削除', () => {
 test.describe('アーカイブ', () => {
   test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
 
-  test('メニューの「アーカイブ」は Option+Cmd+A で、内容を .archived に追記してファイルを消すこと', async ({app, post: _post, postsDir, trashDir}) => {
-    expect(await menuAccelerator(app, 'アーカイブ')).toBe('Alt+Cmd+A');
+  test('ヘッダーのボタンで、内容を変えずにアーカイブフォルダへ移し、付箋に戻せること', async ({app, post: _post, postsDir, trashDir}) => {
     await expect.poll(() => windowCount(app)).toBe(2);
-
-    // 1 枚目は未保存の編集も残すこと
-    const first = await findPost(app, 'hello');
-    await first.locator('#editor').fill('edited');
-    await focusPost(app, first);
-    await clickMenu(app, 'アーカイブ');
+    await (await findPost(app, 'hello')).locator('.fa-archive').click();
     await expect.poll(() => windowCount(app)).toBe(1);
 
-    // 2 枚目は既にある .archived の後ろに追記すること
-    await focusPost(app, await findPost(app, '# memo'));
-    await clickMenu(app, 'アーカイブ');
-    await expect.poll(() => windowCount(app)).toBe(0);
-
-    expect(fs.readdirSync(postsDir)).toEqual(['.archived']);
+    expect(fs.readdirSync(postsDir).toSorted()).toEqual(['archive', 'memo.md']);
+    expect(archivedFiles(postsDir)).toEqual([
+      [expect.stringMatching(/^\d{4}-\d{2}-\d{2}_\d{6}_post_0\.txt$/), 'hello']
+    ]);
     expect(fs.readdirSync(trashDir)).toEqual([]);
-    const header = String.raw`===== %s \(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\) =====\n`;
-    expect(fs.readFileSync(path.join(postsDir, '.archived'), 'utf8')).toMatch(new RegExp(
-      `^${header.replace('%s', 'post_0\\.txt')}edited\n\n${header.replace('%s', 'memo\\.md')}# memo\n\n$`));
+
+    // アーカイブフォルダから付箋フォルダへ戻すと、付箋として開くこと
+    const [[file]] = archivedFiles(postsDir);
+    fs.renameSync(path.join(postsDir, 'archive', file), path.join(postsDir, file));
+    await expect.poll(() => shownContents(app)).toEqual(['# memo', 'hello']);
   });
 
-  test('内容が空の付箋は .archived に記録せず、ファイルを消すこと', async ({app, post: _post, postsDir}) => {
+  test('メニューの「アーカイブ」は Cmd+Enter で、未保存の編集も残すこと', async ({app, post: _post, postsDir}) => {
+    expect(await menuAccelerator(app, 'アーカイブ')).toBe('Cmd+Enter');
+    await expect.poll(() => windowCount(app)).toBe(2);
+    const target = await findPost(app, 'hello');
+    await target.locator('#editor').fill('edited');
+    await focusPost(app, target);
+    await clickMenu(app, 'アーカイブ');
+
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(archivedFiles(postsDir)).toEqual([[expect.stringMatching(/_post_0\.txt$/), 'edited']]);
+  });
+
+  test('同じ名前のファイルがアーカイブフォルダにあるときは、上書きせずに番号を付けること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    // 日時が必ず重なるよう、アプリの時計を止める
+    await app.evaluate(() => {
+      const fixed = new Date(2026, 11, 27, 10, 30, 0).getTime();
+      globalThis.Date = class extends Date {
+        constructor() {
+          super(fixed);
+        }
+      } as DateConstructor;
+    });
+    fs.mkdirSync(path.join(postsDir, 'archive'));
+    fs.writeFileSync(path.join(postsDir, 'archive', '2026-12-27_103000_post_0.txt'), 'old');
+    fs.writeFileSync(path.join(postsDir, 'archive', '2026-12-27_103000_post_0-2.txt'), 'old2');
+    await (await findPost(app, 'hello')).locator('.fa-archive').click();
+
+    await expect.poll(() => windowCount(app)).toBe(1);
+    expect(Object.fromEntries(archivedFiles(postsDir))).toEqual({
+      '2026-12-27_103000_post_0.txt': 'old',
+      '2026-12-27_103000_post_0-2.txt': 'old2',
+      '2026-12-27_103000_post_0-3.txt': 'hello'
+    });
+  });
+
+  test('内容が空の付箋はアーカイブフォルダに残さず、ファイルを消すこと', async ({app, post: _post, postsDir}) => {
     await expect.poll(() => windowCount(app)).toBe(2);
     fs.writeFileSync(path.join(postsDir, 'post_0.txt'), '');
     await expect.poll(() => shownContents(app)).toEqual(['', '# memo']);
@@ -583,13 +614,47 @@ test.describe('アーカイブ', () => {
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(fs.readdirSync(postsDir)).toEqual(['memo.md']);
   });
+
+  test.describe('アーカイブフォルダを作れないとき', () => {
+    // 同じ名前のファイルがあると、フォルダを作れない
+    test.use({initialPosts: {'post_0.txt': 'hello', archive: 'file'}});
+
+    test('付箋を閉じずにダイアログで知らせること', async ({app, post: _post, postsDir}) => {
+      await expect.poll(() => windowCount(app)).toBe(2);
+      await app.evaluate(({dialog}) => {
+        Object.assign(dialog, {showMessageBox: (_window: unknown, options: Electron.MessageBoxOptions) => {
+          Reflect.set(globalThis, 'message', options.message);
+          return Promise.resolve({response: 0, checkboxChecked: false});
+        }});
+      });
+      await (await findPost(app, 'hello')).locator('.fa-archive').click();
+
+      await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'message')))
+        .toBe('「post_0.txt」をアーカイブできませんでした。');
+      expect(await windowCount(app)).toBe(2);
+      expect(fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8')).toBe('hello');
+    });
+  });
+
+  test('アプリのメニューの「アーカイブを開く」は、フォルダがなければ作ってから開くこと', async ({app, post: _post, postsDir}) => {
+    await app.evaluate(({Menu, shell}) => {
+      // 本物の Finder は開かず、開こうとしたパスを記録する
+      Object.assign(shell, {openPath: (fullPath: string) => {
+        Reflect.set(globalThis, 'openedPath', fullPath);
+        return Promise.resolve('');
+      }});
+      Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label === 'アーカイブを開く')?.click();
+    });
+    const opened = await app.evaluate(() => Reflect.get(globalThis, 'openedPath') as string);
+    expect(fs.realpathSync(opened)).toBe(fs.realpathSync(path.join(postsDir, 'archive')));
+  });
 });
 
 test.describe('右クリックメニュー', () => {
   test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
 
   const editLabels = ['カット', 'コピー', 'ペースト'];
-  const postLabels = ['削除', 'アーカイブ', '完全に削除'];
+  const postLabels = ['アーカイブ', 'ゴミ箱に移す', '完全に削除...'];
 
   test('入力欄では編集の項目も出し、「アーカイブ」は右クリックした付箋を対象にすること', async ({app, post: _post, postsDir}) => {
     await expect.poll(() => windowCount(app)).toBe(2);
@@ -602,11 +667,11 @@ test.describe('右クリックメニュー', () => {
 
     await clickContextMenu(app, 'アーカイブ');
     await expect.poll(() => windowCount(app)).toBe(1);
-    expect(fs.readdirSync(postsDir).toSorted()).toEqual(['.archived', 'memo.md']);
-    expect(fs.readFileSync(path.join(postsDir, '.archived'), 'utf8')).toContain('hello');
+    expect(fs.readdirSync(postsDir).toSorted()).toEqual(['archive', 'memo.md']);
+    expect(archivedFiles(postsDir)).toEqual([[expect.stringMatching(/_post_0\.txt$/), 'hello']]);
   });
 
-  test('プレビューでは編集に切り替えずにメニューを出し、「削除」でゴミ箱に移すこと', async ({app, post: _post, postsDir, trashDir}) => {
+  test('プレビューでは編集に切り替えずにメニューを出し、「ゴミ箱に移す」でゴミ箱に移すこと', async ({app, post: _post, postsDir, trashDir}) => {
     await expect.poll(() => windowCount(app)).toBe(2);
     await stubContextMenu(app);
     const target = await findPost(app, '# memo');
@@ -615,7 +680,7 @@ test.describe('右クリックメニュー', () => {
     await expect.poll(() => contextMenuLabels(app)).toEqual(postLabels);
     await expect(target.locator('.preview')).toBeVisible();
 
-    await clickContextMenu(app, '削除');
+    await clickContextMenu(app, 'ゴミ箱に移す');
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(fs.readdirSync(postsDir)).toEqual(['post_0.txt']);
     expect(fs.readdirSync(trashDir)).toEqual(['memo.md']);
@@ -631,8 +696,8 @@ test.describe('右クリックメニュー', () => {
       }});
     });
     await (await findPost(app, 'hello')).locator('#editor').click({button: 'right'});
-    await expect.poll(() => contextMenuLabels(app)).toContain('完全に削除');
-    await clickContextMenu(app, '完全に削除');
+    await expect.poll(() => contextMenuLabels(app)).toContain('完全に削除...');
+    await clickContextMenu(app, '完全に削除...');
 
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(await app.evaluate(() => Reflect.get(globalThis, 'message'))).toBe('「post_0.txt」を完全に削除しますか？');
@@ -692,9 +757,9 @@ test.describe('状態の保存', () => {
 
     await expect.poll(() => shownContents(app)).toEqual(['a', 'b']);
 
-    // post_0.txt を × で消してから新しい付箋を作ると、空いた番号 0 の post_0.md が使われる
+    // post_0.txt をゴミ箱に移してから新しい付箋を作ると、空いた番号 0 の post_0.md が使われる
     const post0 = await findPost(app, 'a');
-    await post0.locator('.fa-remove').click();
+    await post0.locator('.fa-trash-o').click();
     await expect.poll(() => windowCount(app)).toBe(1);
     const newWindow = app.waitForEvent('window');
     await app.evaluate(({Menu}) => {
@@ -734,6 +799,12 @@ const clickContextMenu = (app: ElectronApplication, label: string) => app.evalua
   const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
   menu?.items.find((item) => item.label === name)?.click();
 }, label);
+
+// アーカイブフォルダのファイルの [名前, 内容]
+const archivedFiles = (postsDir: string): [string, string][] => {
+  const dir = path.join(postsDir, 'archive');
+  return fs.readdirSync(dir).map((file) => [file, fs.readFileSync(path.join(dir, file), 'utf8')]);
+};
 
 // ファイルメニューの項目を押す
 const clickMenu = (app: ElectronApplication, label: string) =>
@@ -824,7 +895,7 @@ test.describe('設定', () => {
   test('設定の画面で Cmd+W を押すと設定の画面を閉じ、付箋は消さないこと', async ({app, post: _post, postsDir}) => {
     const settings = await openSettings(app);
     await (await app.browserWindow(settings)).evaluate((window) => window.focus());
-    await clickMenu(app, '削除');
+    await clickMenu(app, 'ゴミ箱に移す');
 
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(true);
@@ -845,7 +916,7 @@ test.describe('設定', () => {
     const messages = (app: ElectronApplication) => app.evaluate(() => Reflect.get(globalThis, 'messages'));
     const deletePost = async (app: ElectronApplication, content: string) => {
       await focusPost(app, await findPost(app, content));
-      await clickMenu(app, '完全に削除');
+      await clickMenu(app, '完全に削除...');
     };
 
     test('チェックを外すと確認せずに消し、次回起動時も外れたままであること', async ({launch, postsDir}, testInfo) => {

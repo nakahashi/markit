@@ -250,8 +250,12 @@ class Post extends React.Component<PostProps, PostViewState> {
     markit.addPost();
   }
 
-  handleRemove = () => {
-    markit.removePost();
+  handleArchive = () => {
+    markit.archivePost();
+  }
+
+  handleTrash = () => {
+    markit.trashPost();
   }
 
   render() {
@@ -272,9 +276,13 @@ class Post extends React.Component<PostProps, PostViewState> {
               {fileName}
             </span>
           </span>
-          <span className="fa fa-remove remove-icon header-button dragholl"
+          <span className="fa fa-archive header-button dragholl"
+            title="アーカイブ"
+            onClick={this.handleArchive}
+          />
+          <span className="fa fa-trash-o trash-icon header-button dragholl"
             title="ゴミ箱に移す"
-            onClick={this.handleRemove}
+            onClick={this.handleTrash}
           />
         </div>
         <div className="body fix-height">

@@ -322,29 +322,50 @@ export default class PostManager {
     }
   }
 
-  // 付箋の内容を付箋フォルダの .archived に追記してから、付箋ファイルを消して付箋を閉じる。
-  // 内容は .archived に残るので確認はしない
+  // 付箋ファイルをアーカイブフォルダに移して付箋を閉じる。確認はしない（付箋フォルダに戻せるため）
   archive(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
-    // 未保存の編集も含めて残す
-    const content = instance.draft ?? readPost(instance.path);
-    // 外で消されたなどでファイルがないときは、残すものがないので閉じるだけにする
-    if (content !== null) {
-      try {
-        // 追記してから消す。追記に失敗したときに内容が失われないようにするため
-        appendArchive(instance.path, content);
-      } catch (error) {
-        void dialog.showMessageBox(window, {
-          type: 'error',
-          message: `「${path.basename(instance.path)}」をアーカイブできませんでした。`,
-          detail: String(error)
-        });
-        return;
+    try {
+      // 未保存の編集も含めて残す
+      if (instance.draft !== undefined) {
+        savePost(instance.path, instance.draft);
+        delete instance.draft;
       }
+      if (readPost(instance.path) === '') {
+        // 空の付箋は残さない
+        fs.rmSync(instance.path, {force: true});
+      } else if (fs.existsSync(instance.path)) {
+        moveToArchive(instance.path, this.archiveFolder);
+      }
+      // 外で消されたなどでファイルがないときは、移すものがないので閉じるだけにする
+    } catch (error) {
+      void dialog.showMessageBox(window, {
+        type: 'error',
+        message: `「${path.basename(instance.path)}」をアーカイブできませんでした。`,
+        detail: String(error)
+      });
+      return;
     }
-    delete instance.draft;
-    fs.rmSync(instance.path, {force: true});
     window.close();
+  }
+
+  // アーカイブした付箋ファイルを置くフォルダ。サブフォルダなので、中のファイルは付箋にならない
+  get archiveFolder(): string {
+    return path.join(this.folder, 'archive');
+  }
+
+  // アーカイブフォルダを Finder（エクスプローラー）で開く。まだなければ作ってから開く
+  async openArchive() {
+    let error: string;
+    try {
+      ensureFolder(this.archiveFolder);
+      error = await shell.openPath(this.archiveFolder);
+    } catch (e) {
+      error = String(e);
+    }
+    if (error) {
+      void dialog.showMessageBox({type: 'error', message: 'アーカイブを開けませんでした。', detail: error});
+    }
   }
 
   // 確認してから付箋ファイルを削除して付箋を閉じる。ゴミ箱を通さないので戻せない。
@@ -355,7 +376,7 @@ export default class PostManager {
       const {response, checkboxChecked} = await dialog.showMessageBox(window, {
         type: 'warning',
         message: `「${path.basename(instance.path)}」を完全に削除しますか？`,
-        detail: 'ゴミ箱には移さないので、元に戻せません。',
+        detail: 'ゴミ箱には移さないので、元に戻せません。\nバックアップやクラウドの履歴に残っている内容は消えません。',
         buttons: ['削除', 'キャンセル'],
         defaultId: 1,
         cancelId: 1,
@@ -447,7 +468,7 @@ function isOpen(fullPath: string): boolean {
   return windows.some((window) => instances.get(window)?.path === fullPath);
 }
 
-// 付箋フォルダがなければ作る
+// フォルダがなければ作る
 function ensureFolder(folder: string) {
   fs.mkdirSync(folder, {recursive: true});
 }
@@ -470,20 +491,22 @@ function savePost(fullPath: string, content: string) {
   }
 }
 
-// 付箋の内容を、付箋フォルダの .archived に見出しを付けて追記する（なければ作る）。空の付箋は記録しない
-function appendArchive(fullPath: string, content: string) {
-  if (content === '') {
-    return;
+// 付箋ファイルを、名前の前に日時を付けてアーカイブフォルダに移す。同じ名前のファイルがあれば上書きせず、番号を付ける
+function moveToArchive(fullPath: string, archiveFolder: string) {
+  ensureFolder(archiveFolder);
+  const {name, ext} = path.parse(fullPath);
+  const base = `${formatDate(new Date())}_${name}`;
+  let dest = path.join(archiveFolder, `${base}${ext}`);
+  for (let i = 2; fs.existsSync(dest); i++) {
+    dest = path.join(archiveFolder, `${base}-${i}${ext}`);
   }
-  const body = content.endsWith('\n') ? content : `${content}\n`;
-  const header = `===== ${path.basename(fullPath)} (${formatDate(new Date())}) =====\n`;
-  fs.appendFileSync(path.join(path.dirname(fullPath), '.archived'), `${header}${body}\n`);
+  fs.renameSync(fullPath, dest);
 }
 
-// 2026-12-26 10:30:00 の形にする（ローカル時刻）
+// ファイル名に使えるよう、2026-12-26_103000 の形にする（ローカル時刻）
 function formatDate(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_` +
+    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
