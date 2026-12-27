@@ -265,9 +265,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     return (
       <div className="post fix-height">
         <div className="header fix-width">
-          <span className="fa fa-plus header-button dragholl"
-            onClick={this.handlePlus}
-          />
+          <HeaderButton icon="fa-plus" label="新しい付箋" shortcut="⌘N" onClick={this.handlePlus}/>
           <span className="file-label">
             {/* markit 付箋はファイル名を出さず、マークだけを出す */}
             {this.state.markdown && <MarkdownIcon/>}
@@ -276,14 +274,8 @@ class Post extends React.Component<PostProps, PostViewState> {
               {fileName}
             </span>
           </span>
-          <span className="fa fa-archive header-button dragholl"
-            title="アーカイブ"
-            onClick={this.handleArchive}
-          />
-          <span className="fa fa-trash-o trash-icon header-button dragholl"
-            title="ゴミ箱に移す"
-            onClick={this.handleTrash}
-          />
+          <HeaderButton icon="fa-archive" label="アーカイブ" shortcut="⌘↩" onClick={this.handleArchive}/>
+          <HeaderButton icon="fa-trash-o" label="ゴミ箱に移す" shortcut="⌘W" onClick={this.handleTrash}/>
         </div>
         <div className="body fix-height">
           {/* 高さの自動調整は入力欄の大きさで判断するので、プレビュー中も入力欄は隠すだけで残しておく */}
@@ -304,6 +296,25 @@ class Post extends React.Component<PostProps, PostViewState> {
       </div>
     );
   }
+}
+
+interface HeaderButtonProps {
+  icon: string;
+  label: string;
+  shortcut: string;
+  onClick: () => void;
+}
+
+// ヘッダーのボタン。マウスを乗せると、名前とショートカット（macOS だけ）を案内する
+function HeaderButton({icon, label, shortcut, onClick}: HeaderButtonProps) {
+  return (
+    <span className={`fa ${icon} header-button dragholl`} onClick={onClick}>
+      <span className="button-hint">
+        {label}
+        {markit.isMac && <span className="shortcut">{shortcut}</span>}
+      </span>
+    </span>
+  );
 }
 
 createRoot(document.getElementById('container')!).render(<Post />);

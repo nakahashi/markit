@@ -435,6 +435,21 @@ test('ファイルを外から空にすると画面も空になり、フォー�
   expect(fs.readFileSync(fullPath, 'utf8')).toBe('');
 });
 
+test('ヘッダーのボタンにマウスを乗せると、名前とショートカットの案内が付箋に収まって出ること', async ({post}) => {
+  for (const [icon, label, shortcut] of [
+    ['.fa-plus', '新しい付箋', '⌘N'], ['.fa-archive', 'アーカイブ', '⌘↩'], ['.fa-trash-o', 'ゴミ箱に移す', '⌘W']
+  ]) {
+    const hint = post.locator(`${icon} .button-hint`);
+    await expect(hint).toBeHidden();
+    await post.locator(icon).hover();
+    await expect(hint).toBeVisible();
+    // toBeVisible は透明でも通るので、不透明なことも確かめる
+    await expect(hint).toHaveCSS('opacity', '1');
+    await expect(hint).toHaveText(`${label}${shortcut}`);
+    await expect(hint).toBeInViewport({ratio: 1});
+  }
+});
+
 test('+ボタンで新しい付箋が追加されること', async ({app, post, postsDir}) => {
   const newWindow = app.waitForEvent('window');
   await post.locator('.fa-plus').click();
@@ -734,6 +749,10 @@ test.describe('右クリックメニュー', () => {
     await focusPost(app, await findPost(app, '# memo'));
     await target.locator('#editor').click({button: 'right'});
     await expect.poll(() => contextMenuLabels(app)).toEqual([...editLabels, ...postLabels]);
+    expect(await app.evaluate((_electron, labels) => {
+      const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
+      return labels.map((label) => menu?.items.find((item) => item.label === label)?.accelerator);
+    }, postLabels)).toEqual(['Cmd+Enter', 'Cmd+W', 'Shift+Cmd+D']);
 
     await clickContextMenu(app, 'アーカイブ');
     await expect.poll(() => windowCount(app)).toBe(1);

@@ -141,6 +141,12 @@ function withFocusedPost(action: (webContents: WebContents) => void | Promise<vo
   }
 }
 
+// 付箋を片付けるショートカット。アプリケーションメニューのない Windows では使えないので、macOS だけで表示する
+const ARCHIVE_KEY = 'Cmd+Enter';
+const TRASH_KEY = 'Cmd+W';
+const DELETE_KEY = 'Shift+Cmd+D';
+const macOnly = (accelerator: string) => process.platform === 'darwin' ? accelerator : undefined;
+
 // 付箋を右クリックしたときのメニュー。右クリックした付箋を対象にする
 function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionText}: ContextMenuParams) {
   const run = (action: (webContents: WebContents) => void | Promise<void>) => () => {
@@ -163,10 +169,10 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
 
   Menu.buildFromTemplate([
     ...editItems,
-    { label: 'アーカイブ', click: run((w) => postManager.archive(w)) },
-    { label: 'ゴミ箱に移す', click: run((w) => postManager.trash(w)) },
+    { label: 'アーカイブ', accelerator: macOnly(ARCHIVE_KEY), click: run((w) => postManager.archive(w)) },
+    { label: 'ゴミ箱に移す', accelerator: macOnly(TRASH_KEY), click: run((w) => postManager.trash(w)) },
     { type: 'separator' },
-    { label: '完全に削除...', click: run(deletePermanently) }
+    { label: '完全に削除...', accelerator: macOnly(DELETE_KEY), click: run(deletePermanently) }
   ]).popup({window});
 }
 
@@ -234,10 +240,10 @@ function createMenu() {
         { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost('md') },
         { label: '新しいテキストの付箋', accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
         { type: 'separator' },
-        { label: 'アーカイブ', accelerator: 'Cmd+Enter', click: () => withFocusedPost((w) => postManager.archive(w)) },
-        { label: 'ゴミ箱に移す', accelerator: 'Cmd+W', click: closeOrTrash },
+        { label: 'アーカイブ', accelerator: ARCHIVE_KEY, click: () => withFocusedPost((w) => postManager.archive(w)) },
+        { label: 'ゴミ箱に移す', accelerator: TRASH_KEY, click: closeOrTrash },
         { type: 'separator' },
-        { label: '完全に削除...', accelerator: 'Shift+Cmd+D', click: () => withFocusedPost(deletePermanently) }
+        { label: '完全に削除...', accelerator: DELETE_KEY, click: () => withFocusedPost(deletePermanently) }
       ]
     },
     {

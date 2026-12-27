@@ -53,6 +53,8 @@ $color-yellow-editor: #FDFCC1;
   position: absolute;
   left: 0;
   top: 0;
+  // ボタンの案内を本文の上に重ねる
+  z-index: 1;
   color: $color-yellow-header;
   &:hover {
     color: $color-button-font;
@@ -64,9 +66,40 @@ $color-yellow-editor: #FDFCC1;
 }
 
 .header-button {
+  position: relative;
   &:hover {
     color: $color-hover-button-font;
   }
+}
+
+// ボタンの案内（.tooltip は Bootstrap のスタイルとぶつかるので使わない）。付箋の外にははみ出せないので、ボタンの下に、付箋の内側へ向けて出す
+.button-hint {
+  position: absolute;
+  top: 21px;
+  right: -7px;
+  padding: 4px 7px;
+  border-radius: 4px;
+  background-color: #3D3C2E;
+  color: #FFF;
+  font: 11px/14px "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+  .fa-plus > & {
+    right: auto;
+    left: -7px;
+  }
+  // 通り過ぎただけでは出さない
+  .header-button:hover > & {
+    visibility: visible;
+    transition: visibility 0s 0.3s;
+  }
+}
+
+.shortcut {
+  margin-left: 8px;
+  color: #C9C8B4;
+  font-family: system-ui, sans-serif;
 }
 
 // ファイル名と、その前に付けるアイコン
@@ -103,7 +136,7 @@ $color-yellow-editor: #FDFCC1;
   line-height: 15px;
 }
 
-.trash-icon {
+.fa-trash-o {
   // 押し間違えないよう、アーカイブとのあいだを空ける
   margin-left: 10px;
 }

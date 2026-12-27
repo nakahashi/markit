@@ -4,6 +4,8 @@ import type {PostInit} from '../shared/types';
 // レンダラー（付箋の画面）に公開するAPI。
 // どの付箋かはメインプロセス側で送信元ウィンドウから判断する。
 const api = {
+  // ショートカットは macOS にしかないので、案内に出すかどうかの判断に使う
+  isMac: process.platform === 'darwin',
   init: (): Promise<PostInit> => ipcRenderer.invoke('post:init'),
   save: (content: string) => ipcRenderer.send('post:save', content),
   saveDraft: (content: string) => ipcRenderer.send('post:draft', content),
