@@ -8,6 +8,11 @@ const path = require('node:path')
 const svg = readFileSync(path.join(__dirname, 'note.svg'), 'utf8')
 // 小さく表示するトレイ用は、周りの余白を切り落とす
 const trimmed = svg.replace('viewBox="0 0 1024 1024"', 'viewBox="100 100 824 824"')
+// favicon は土台と傾きをなくして、付箋（580 四方）を端まで広げる
+const noteOnly = svg
+  .replace(/<rect [^>]*fill="url\(#base\)"[^>]*\/>/, '')
+  .replace(' rotate(-6)', '')
+  .replace('viewBox="0 0 1024 1024"', 'viewBox="222 222 580 580"')
 
 const render = async () => {
   await app.whenReady()
@@ -45,6 +50,7 @@ const render = async () => {
   await save(trimmed, 16, path.join(__dirname, 'tray.png'))
   await save(trimmed, 32, path.join(__dirname, 'tray@2x.png'))
   await save(svg, 360, path.join(__dirname, '../site/note.png'))
+  await save(noteOnly, 96, path.join(__dirname, '../site/favicon.png'))
   app.quit()
 }
 
