@@ -7,6 +7,7 @@ import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
 import 'highlight.js/styles/github.css';
 import './style.scss';
+import {editOnEnter, toggleTask} from './markdown-edit';
 
 // preload で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
 const markit = window.markit;
@@ -52,105 +53,6 @@ const REHYPE_PLUGINS = [rehypeHighlight];
 // ウィンドウにフォーカスが来てから、この時間内に押したクリックはフォーカスのためのクリックとみなす（ミリ秒）
 const ACTIVATION_CLICK_MS = 100;
 
-// チェックリストの行頭（リストの記号とチェックボックス）。[ ] / [x] の中の 1 文字を書き換える
-const TASK_MARKER = /^(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\]/;
-
-// content の offset から始まるリスト項目のチェックを付け外しした内容を返す。チェックリストでなければ null
-function toggleTask(content: string, offset: number): string | null {
-  const match = TASK_MARKER.exec(content.slice(offset));
-  if (!match) {
-    return null;
-  }
-  const at = offset + match[0].length - 2;
-  return content.slice(0, at) + (match[1] === ' ' ? 'x' : ' ') + content.slice(at + 1);
-}
-
-// リスト項目の行頭（字下げ、リストの記号と後ろの空白、あればチェックボックス）
-const LIST_ITEM = /^([ \t]*)(?:([-*+])|(\d+)([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/;
-
-// コードブロックの開き・閉じの行（字下げ、``` や ~~~ などの記号、言語名などの残り）
-const FENCE = /^( {0,3})(`{3,}|~{3,})(.*)$/;
-
-// content の from から to までを text に置き換える書き換え。cursor があれば、書き換えた後にカーソルを from + cursor に置く
-interface TextEdit {
-  from: number;
-  to: number;
-  text: string;
-  cursor?: number;
-}
-
-// コードブロックの範囲（開きの行の始まりから閉じの行の終わりまで。閉じがなければ内容の最後まで）
-interface CodeBlock {
-  start: number;
-  end: number;
-  // 閉じるのに使う行（開きと同じ字下げと記号）
-  closing: string;
-  closed: boolean;
-}
-
-// content の中のコードブロックを、CommonMark の決まりで探す
-function codeBlocks(content: string): CodeBlock[] {
-  const blocks: CodeBlock[] = [];
-  let open: {start: number; indent: string; marker: string} | null = null;
-  for (let start = 0; start <= content.length;) {
-    const lineEnd = content.indexOf('\n', start);
-    const end = lineEnd === -1 ? content.length : lineEnd;
-    const match = FENCE.exec(content.slice(start, end));
-    if (match) {
-      const [, indent, marker, rest] = match;
-      if (open === null) {
-        // ``` の後ろの言語名などには ` を書けない（書いたものはコードブロックではない）
-        if (!(marker.startsWith('`') && rest.includes('`'))) {
-          open = {start, indent, marker};
-        }
-      } else if (marker[0] === open.marker[0] && marker.length >= open.marker.length && rest.trim() === '') {
-        blocks.push({start: open.start, end, closing: open.indent + open.marker, closed: true});
-        open = null;
-      }
-    }
-    start = end + 1;
-  }
-  if (open !== null) {
-    blocks.push({start: open.start, end: content.length, closing: open.indent + open.marker, closed: false});
-  }
-  return blocks;
-}
-
-// content の cursor の位置で Enter を押したときの書き換えを返す。普通に改行するときは null
-function editOnEnter(content: string, cursor: number): TextEdit | null {
-  const lineStart = content.lastIndexOf('\n', cursor - 1) + 1;
-  const lineEnd = content.indexOf('\n', cursor);
-  const end = lineEnd === -1 ? content.length : lineEnd;
-  const block = codeBlocks(content).find((b) => b.start <= lineStart && lineStart <= b.end);
-  if (block) {
-    // 閉じていないコードブロックの開きの行末で押したら、閉じの行を足して中の行にカーソルを置く
-    if (block.start === lineStart && !block.closed && cursor === end) {
-      return {from: cursor, to: cursor, text: `\n\n${block.closing}`, cursor: 1};
-    }
-    // コードブロックの中では、リストを続けない
-    return null;
-  }
-  return continueList(content.slice(lineStart, end), lineStart, cursor);
-}
-
-// lineStart から始まる行 line の cursor の位置で Enter を押したときに、リストを続ける書き換えを返す。
-// リストの項目の中でなければ null
-function continueList(line: string, lineStart: number, cursor: number): TextEdit | null {
-  const match = LIST_ITEM.exec(line);
-  // 行頭の記号より前で押したときは、普通に改行する
-  if (!match || cursor - lineStart < match[0].length) {
-    return null;
-  }
-  const [prefix, indent, bullet, number, delimiter, space, task] = match;
-  // 中身のない項目で押したら、記号を消してリストを終える
-  if (line.slice(prefix.length).trim() === '') {
-    return {from: lineStart, to: lineStart + line.length, text: ''};
-  }
-  // 番号付きリストは次の番号にし、チェックリストはチェックを付けずに続ける
-  const marker = bullet ?? `${Number(number) + 1}${delimiter}`;
-  return {from: cursor, to: cursor, text: `\n${indent}${marker}${space}${task ? '[ ] ' : ''}`};
-}
-
 // チェックボックスを押せるようにし、リスト項目には元の Markdown のどこから始まるかを持たせる
 const MARKDOWN_COMPONENTS: Components = {
   li: ({node, ...props}) => <li {...props} data-offset={node?.position?.start.offset}/>,
@@ -164,7 +66,7 @@ const TEXTAREA_STYLE = {
 } as const;
 
 class Post extends React.Component<PostProps, PostViewState> {
-  private height = 0;
+  #height = 0;
   // ウィンドウにフォーカスが来た時刻（event.timeStamp）
   #focusedAt = -Infinity;
   // プレビューで押したクリックが、ウィンドウにフォーカスを移すためのものか
@@ -178,10 +80,6 @@ class Post extends React.Component<PostProps, PostViewState> {
     text: false,
     editing: false,
   };
-
-  createStateByDiff(diff: Partial<PostViewState>): PostViewState {
-    return Object.assign({}, this.state, diff);
-  }
 
   componentDidMount() {
     void this.setup();
@@ -197,7 +95,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     window.addEventListener('focus', (event) => {
       this.#focusedAt = event.timeStamp;
     });
-    this.height = window.innerHeight;
+    this.#height = window.innerHeight;
     markit.show();
   }
 
@@ -221,7 +119,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     // 空文字も「外で中身を全部消した」変更なので、そのまま表示に反映する。
     // 以前はここで空文字を捨てていたため、表示に前の内容が残り、フォーカスを外すとそれで上書きしていた。
     // ファイルを読めなかったときはメインプロセスが送ってこないので、ここで空文字を特別扱いする必要はない
-    this.setState(this.createStateByDiff({ content }));
+    this.setState({ content });
   }
 
   handleResize = () => {
@@ -231,34 +129,28 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (!(textarea instanceof HTMLTextAreaElement)) {
       return;
     }
-    const areaCotentDiff = textarea.scrollHeight - textarea.offsetHeight;
-    const resizeDiff = window.innerHeight - this.height;
-    let newState = this.state;
-    if (resizeDiff < 0) {
-      if (areaCotentDiff > 0) {
-        newState = this.createStateByDiff({ autoResize: false });
-      }
-    } else if (resizeDiff > 0) {
-      if (areaCotentDiff <= 0) {
-        newState = this.createStateByDiff({ autoResize: true });
-      }
+    const areaContentDiff = textarea.scrollHeight - textarea.offsetHeight;
+    const resizeDiff = window.innerHeight - this.#height;
+    if (resizeDiff < 0 && areaContentDiff > 0) {
+      this.setState({ autoResize: false });
+    } else if (resizeDiff > 0 && areaContentDiff <= 0) {
+      this.setState({ autoResize: true });
     }
-    this.setState(newState);
 
-    this.height = window.innerHeight;
+    this.#height = window.innerHeight;
   }
 
   // プレビューを通らずに入力欄にフォーカスが来たとき（内容が空の付箋など）も編集中にする。
   // 編集中にしないと、1 文字入力した時点でプレビューに切り替わり、入力欄が隠れてフォーカスが外れてしまう
   handleFocus = () => {
     if (!this.state.editing) {
-      this.setState(this.createStateByDiff({ editing: true }));
+      this.setState({ editing: true });
     }
   }
 
   handleBlur = (event: FocusEvent<HTMLTextAreaElement>) => {
     markit.save(event.target.value);
-    this.setState(this.createStateByDiff({ editing: false }));
+    this.setState({ editing: false });
   }
 
   // フォーカスのないウィンドウをクリックしたときは、フォーカスが移るだけにする。
@@ -295,7 +187,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (window.getSelection()?.toString()) {
       return;
     }
-    this.setState(this.createStateByDiff({ editing: true }));
+    this.setState({ editing: true });
   }
 
   toggleTask(checkbox: HTMLInputElement) {
@@ -307,7 +199,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (content === null) {
       return;
     }
-    this.setState(this.createStateByDiff({ content }));
+    this.setState({ content });
     markit.save(content);
   }
 
@@ -315,13 +207,13 @@ class Post extends React.Component<PostProps, PostViewState> {
     const textarea = event.target;
 
     if (this.state.autoResize) {
-      const areaCotentDiff = textarea.scrollHeight - textarea.offsetHeight;
-      if (areaCotentDiff > 0) {
-        markit.growHeight(areaCotentDiff);
+      const areaContentDiff = textarea.scrollHeight - textarea.offsetHeight;
+      if (areaContentDiff > 0) {
+        markit.growHeight(areaContentDiff);
       }
     }
 
-    this.setState(this.createStateByDiff({ content: textarea.value }));
+    this.setState({ content: textarea.value });
     // 保存はフォーカスを外したときだが、外さずに終了しても失わないようメインプロセスに渡しておく
     markit.saveDraft(textarea.value);
   }
