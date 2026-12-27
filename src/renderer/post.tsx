@@ -254,10 +254,6 @@ class Post extends React.Component<PostProps, PostViewState> {
     markit.archivePost();
   }
 
-  handleTrash = () => {
-    markit.trashPost();
-  }
-
   render() {
     const textareaStyle = this.state.autoResize ? TEXTAREA_STYLE.hidden : TEXTAREA_STYLE.auto;
     const {fileName} = this.state;
@@ -274,8 +270,7 @@ class Post extends React.Component<PostProps, PostViewState> {
               {fileName}
             </span>
           </span>
-          <HeaderButton icon="fa-archive" label="アーカイブ" shortcut="⌘↩" onClick={this.handleArchive}/>
-          <HeaderButton icon="fa-trash-o" label="ゴミ箱に移す" shortcut="⌘W" onClick={this.handleTrash}/>
+          <HeaderButton icon="fa-archive" label="アーカイブ" shortcut="⌘W" onClick={this.handleArchive}/>
         </div>
         <div className="body fix-height">
           {/* 高さの自動調整は入力欄の大きさで判断するので、プレビュー中も入力欄は隠すだけで残しておく */}

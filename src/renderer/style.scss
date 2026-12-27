@@ -46,7 +46,7 @@ $color-yellow-editor: #FDFCC1;
   -webkit-app-region: drag;
   height: 30px;
   padding: 8px 15px 0;
-  // + を左端、アーカイブとゴミ箱を右端に置く
+  // + を左端、アーカイブを右端に置く
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -134,11 +134,6 @@ $color-yellow-editor: #FDFCC1;
   text-align: center;
   font-size: 13px;
   line-height: 15px;
-}
-
-.fa-trash-o {
-  // 押し間違えないよう、アーカイブとのあいだを空ける
-  margin-left: 10px;
 }
 
 .body {

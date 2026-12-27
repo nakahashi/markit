@@ -2,7 +2,7 @@
 export const GUIDE_FILE = '使い方.md';
 
 // 内容がスクロールせずに収まる大きさ
-export const GUIDE_SIZE = {width: 340, height: 300};
+export const GUIDE_SIZE = {width: 340, height: 280};
 
 export const GUIDE_CONTENT = `# markit の使い方
 
@@ -12,8 +12,7 @@ export const GUIDE_CONTENT = `# markit の使い方
 
 **使い終わった付箋の片付け方**
 
-- 後で見返すもの: 箱のボタン
-- もう使わないメモ: ゴミ箱のボタン
+- ふだんは: 箱のボタン（後から戻せます）
 - パスワードなど: 右クリックして「完全に削除」
 
 ボタンは、付箋にマウスを乗せると出ます。

@@ -14,7 +14,6 @@ const api = {
   show: () => ipcRenderer.send('post:show'),
   addPost: () => ipcRenderer.send('add-post'),
   archivePost: () => ipcRenderer.send('archive-post'),
-  trashPost: () => ipcRenderer.send('trash-post'),
   // プレビューのリンクを開く（http / https だけ既定のブラウザで開く）
   openLink: (url: string) => ipcRenderer.send('post:open-link', url),
   onContentChanged: (callback: (content: string) => void) => {

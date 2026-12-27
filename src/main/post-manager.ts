@@ -319,34 +319,6 @@ export default class PostManager {
     return instances.has(window);
   }
 
-  // 付箋ファイルをゴミ箱に移して付箋を閉じる。確認はしない（ゴミ箱から戻せるため）
-  async trash(webContents: WebContents) {
-    const {window, instance} = resolve(webContents);
-    // 未保存の編集は先にファイルへ書いておく。ゴミ箱から戻したときに残っているように
-    if (instance.draft !== undefined) {
-      savePost(instance.path, instance.draft);
-      delete instance.draft;
-    }
-    try {
-      await shell.trashItem(instance.path);
-    } catch (error) {
-      // 外で消されたなどでファイルがないときは、移すものがないので閉じるだけにする
-      if (fs.existsSync(instance.path)) {
-        if (!window.isDestroyed()) {
-          void dialog.showMessageBox(window, {
-            type: 'error',
-            message: `「${path.basename(instance.path)}」をゴミ箱に移せませんでした。`,
-            detail: String(error)
-          });
-        }
-        return;
-      }
-    }
-    if (!window.isDestroyed()) {
-      window.close();
-    }
-  }
-
   // 付箋ファイルをアーカイブフォルダに移して付箋を閉じる。確認はしない（付箋フォルダに戻せるため）
   archive(webContents: WebContents) {
     const {window, instance} = resolve(webContents);

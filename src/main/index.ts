@@ -115,7 +115,7 @@ function showFullMessage(result: string) {
   void dialog.showMessageBox({
     type: 'info',
     message: `表示できる付箋は ${postManager.maxPosts} 枚までです。`,
-    detail: `使い終わった付箋をアーカイブするかゴミ箱に移すと、${result}。`
+    detail: `使い終わった付箋をアーカイブすると、${result}。`
   });
 }
 
@@ -172,9 +172,8 @@ function updateMenu() {
   }
 }
 
-// ヘッダーのボタン
+// ヘッダーのアーカイブのボタン
 ipcMain.on('archive-post', (e) => postManager.archive(e.sender));
-ipcMain.on('trash-post', (e) => void postManager.trash(e.sender));
 
 // フォーカスのある付箋に対して action を行う。付箋にフォーカスがなければ何もしない
 function withFocusedPost(action: (webContents: WebContents) => void | Promise<void>) {
@@ -185,8 +184,7 @@ function withFocusedPost(action: (webContents: WebContents) => void | Promise<vo
 }
 
 // 付箋を片付けるショートカット。アプリケーションメニューのない Windows では使えないので、macOS だけで表示する
-const ARCHIVE_KEY = 'Cmd+Enter';
-const TRASH_KEY = 'Cmd+W';
+const ARCHIVE_KEY = 'Cmd+W';
 const DELETE_KEY = 'Shift+Cmd+D';
 const macOnly = (accelerator: string) => process.platform === 'darwin' ? accelerator : undefined;
 
@@ -213,7 +211,6 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
   Menu.buildFromTemplate([
     ...editItems,
     { label: 'アーカイブ', accelerator: macOnly(ARCHIVE_KEY), click: run((w) => postManager.archive(w)) },
-    { label: 'ゴミ箱に移す', accelerator: macOnly(TRASH_KEY), click: run((w) => postManager.trash(w)) },
     { type: 'separator' },
     { label: '完全に削除...', accelerator: macOnly(DELETE_KEY), click: run(deletePermanently) }
   ]).popup({window});
@@ -270,14 +267,14 @@ async function deletePermanently(webContents: WebContents) {
   settingsWindow.notifyChanged();
 }
 
-// Cmd+W。付箋ならゴミ箱に移し、設定のウィンドウなら閉じる
-function closeOrTrash() {
+// Cmd+W。付箋ならアーカイブし、設定のウィンドウなら閉じる
+function closeOrArchive() {
   const window = BrowserWindow.getFocusedWindow();
   if (window && settingsWindow.is(window)) {
     settingsWindow.close();
     return;
   }
-  withFocusedPost((w) => postManager.trash(w));
+  withFocusedPost((w) => postManager.archive(w));
 }
 
 function createMenu() {
@@ -299,8 +296,7 @@ function createMenu() {
         { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost('md') },
         { label: '新しいテキストの付箋', accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
         { type: 'separator' },
-        { label: 'アーカイブ', accelerator: ARCHIVE_KEY, click: () => withFocusedPost((w) => postManager.archive(w)) },
-        { label: 'ゴミ箱に移す', accelerator: TRASH_KEY, click: closeOrTrash },
+        { label: 'アーカイブ', accelerator: ARCHIVE_KEY, click: closeOrArchive },
         { type: 'separator' },
         { label: '完全に削除...', accelerator: DELETE_KEY, click: () => withFocusedPost(deletePermanently) },
         { type: 'separator' },
