@@ -12,6 +12,14 @@ interface Instance extends PostState {
   draft?: string;
 }
 
+// メニューから付箋に戻せる、アーカイブした付箋
+export interface ArchivedPost {
+  path: string;
+  // 内容の最初の行。文字のある行がなければ元のファイル名
+  title: string;
+  archivedAt: Date;
+}
+
 // 新しく作る付箋の拡張子（Markdown かプレーンテキストか）
 export type NewPostExtension = 'md' | 'txt';
 
@@ -24,6 +32,8 @@ export default class PostManager {
   folder = '';
   // 表示待ちの付箋の数が変わったときに呼ばれる
   onWaitingChange: () => void = () => {};
+  // アーカイブフォルダの中身を変えたときに呼ばれる
+  onArchiveChange: () => void = () => {};
   // 付箋の本文を右クリックしたときに呼ばれる
   onContextMenu: (window: BrowserWindow, params: ContextMenuParams) => void = () => {};
   #all: Record<string, Instance> = {};
@@ -364,6 +374,9 @@ export default class PostManager {
       return;
     }
     window.close();
+    if (moved) {
+      this.onArchiveChange();
+    }
     if (moved && !this.#archiveNoticeShown) {
       this.#archiveNoticeShown = true;
       void this.#showArchiveNotice();
@@ -389,6 +402,48 @@ export default class PostManager {
   // アーカイブした付箋ファイルを置くフォルダ。サブフォルダなので、中のファイルは付箋にならない
   get archiveFolder(): string {
     return path.join(this.folder, 'archive');
+  }
+
+  // 最近アーカイブした付箋を、新しい順に limit 件まで返す
+  recentArchives(limit: number): ArchivedPost[] {
+    let files: string[];
+    try {
+      files = fs.readdirSync(this.archiveFolder);
+    } catch {
+      // まだアーカイブしていないとき
+      return [];
+    }
+    const archives: ArchivedPost[] = [];
+    // 名前は日時で始まるので、名前の逆順が新しい順になる
+    for (const file of files.toSorted().toReversed()) {
+      if (archives.length >= limit) {
+        break;
+      }
+      const parsed = parseArchiveName(file);
+      const fullPath = path.join(this.archiveFolder, file);
+      if (parsed && isPostFile(fullPath)) {
+        const title = firstLine(readPost(fullPath) ?? '') || parsed.original;
+        archives.push({path: fullPath, title, archivedAt: parsed.archivedAt});
+      }
+    }
+    return archives;
+  }
+
+  // アーカイブした付箋を、元の名前で付箋フォルダに戻して開く。上限に達しているときは戻さずに false を返す
+  restore(fullPath: string): boolean {
+    if (this.isFull) {
+      return false;
+    }
+    const file = path.basename(fullPath);
+    try {
+      const dest = getRestorePath(this.folder, parseArchiveName(file)?.original ?? file);
+      fs.renameSync(fullPath, dest);
+      this.open(dest);
+    } catch (error) {
+      void dialog.showMessageBox({type: 'error', message: `「${file}」を付箋に戻せませんでした。`, detail: String(error)});
+    }
+    this.onArchiveChange();
+    return true;
   }
 
   // アーカイブフォルダを Finder（エクスプローラー）で開く。まだなければ作ってから開く
@@ -549,6 +604,42 @@ function moveToArchive(fullPath: string, archiveFolder: string) {
 function formatDate(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_` +
     `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
+}
+
+// アーカイブしたファイルの名前を、日時と元のファイル名に分ける。アプリが付ける形の名前でなければ null
+function parseArchiveName(file: string): {archivedAt: Date; original: string} | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})_([^.].*)$/.exec(file);
+  if (!match) {
+    return null;
+  }
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
+  return {archivedAt: new Date(year, month - 1, day, hour, minute, second), original: match[7]};
+}
+
+// 文字のある最初の行を返す。見出し・引用・リスト・チェックリストの行頭の記号は除く。なければ空
+function firstLine(content: string): string {
+  for (const line of content.split(/\r?\n/)) {
+    const text = line.trim().replace(/^(?:(?:#{1,6}|>|[-*+]|\d+[.)])(?:\s+|$))+(?:\[[ xX]\](?:\s+|$))?/, '');
+    if (text) {
+      return text;
+    }
+  }
+  return '';
+}
+
+// アーカイブから戻すファイルの置き場所。同じ名前があれば上書きせず、別の名前にする
+function getRestorePath(folder: string, file: string): string {
+  const {name, ext} = path.parse(file);
+  if (isMarkitPost(file)) {
+    // .md と .txt のどちらかがある番号は使わない（新しい付箋と同じ）
+    const taken = ['.md', '.txt'].some((e) => fs.existsSync(path.join(folder, name + e)));
+    return taken ? getNewFullPath(folder, ext === '.txt' ? 'txt' : 'md') : path.join(folder, file);
+  }
+  let dest = path.join(folder, file);
+  for (let i = 2; fs.existsSync(dest); i++) {
+    dest = path.join(folder, `${name}-${i}${ext}`);
+  }
+  return dest;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');

@@ -735,6 +735,104 @@ test.describe('アーカイブ', () => {
   });
 });
 
+test.describe('アーカイブから戻す', () => {
+  test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
+
+  // アーカイブフォルダにファイルを置く
+  const putArchives = (postsDir: string, files: Record<string, string | Uint8Array>) => {
+    fs.mkdirSync(path.join(postsDir, 'archive'), {recursive: true});
+    for (const [file, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(postsDir, 'archive', file), content);
+    }
+  };
+  const empty = ['アーカイブはありません', 'アーカイブを開く'];
+
+  test('アーカイブした付箋がメニューに出て、選ぶと元の名前で付箋に戻ること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    expect(await restoreLabels(app)).toEqual(empty);
+
+    await (await findPost(app, '# memo')).locator('.fa-archive').click();
+    await expect.poll(() => windowCount(app)).toBe(1);
+    const labels = await restoreLabels(app);
+    expect(labels).toEqual([expect.stringMatching(/^memo — \d+\/\d+ \d+:\d{2}$/), 'アーカイブを開く']);
+
+    await clickRestore(app, 'memo — ');
+    await expect.poll(() => shownContents(app)).toEqual(['# memo', 'hello']);
+    expect(fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toBe('# memo');
+    expect(archivedFiles(postsDir)).toEqual([]);
+    expect(await restoreLabels(app)).toEqual(empty);
+    // フォルダ監視の 'add' が遅れて届いても二重に開かないこと
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(await windowCount(app)).toBe(2);
+  });
+
+  test('新しい順に 10 件まで、内容の最初の行と日時を出すこと', async ({launch, postsDir}) => {
+    const year = new Date().getFullYear();
+    putArchives(postsDir, {
+      [`${year}-02-03_090500_a.md`]: '\n- [ ] 牛乳 & 卵を買う\n- [ ] 次',
+      [`${year}-02-02_100000_b.md`]: '## あいうえおかきくけこさしすせそたちつてとな',
+      [`${year}-02-01_100000_c.txt`]: '\n\n',
+      '2020-12-31_235900_d.txt': '去年より前',
+      // 付箋にならないファイルと、アプリが付ける形ではない名前は出さない
+      [`${year}-02-04_100000_e.png`]: Buffer.from([0x89, 0x00]),
+      'メモ.txt': 'x',
+      ...Object.fromEntries(Array.from({length: 8}, (_, i) => [`2019-01-0${i + 1}_000000_old.txt`, `old${i + 1}`]))
+    });
+    const app = await launch();
+    await app.firstWindow();
+    await expect.poll(() => restoreLabels(app)).toEqual([
+      '牛乳 && 卵を買う — 2/3 9:05',
+      'あいうえおかきくけこさしすせそたちつてと… — 2/2 10:00',
+      'c.txt — 2/1 10:00',
+      '去年より前 — 2020/12/31 23:59',
+      ...[8, 7, 6, 5, 4, 3].map((i) => `old${i} — 2019/1/${i} 0:00`),
+      'アーカイブを開く'
+    ]);
+    await app.close();
+  });
+
+  test('同じ名前の付箋があるときは、上書きせずに別の名前で戻すこと', async ({launch, postsDir}) => {
+    putArchives(postsDir, {
+      '2020-01-01_000000_post_0.md': 'archived post',
+      '2020-01-02_000000_memo.md': 'archived memo'
+    });
+    const app = await launch();
+    await expect.poll(() => shownContents(app)).toEqual(['# memo', 'hello']);
+    await clickRestore(app, 'archived post');
+    await clickRestore(app, 'archived memo');
+    await expect.poll(() => shownContents(app)).toEqual(['# memo', 'archived memo', 'archived post', 'hello']);
+    // post_0.txt があるので番号 0 は使わない
+    expect(fs.readdirSync(postsDir).toSorted()).toEqual(['archive', 'memo-2.md', 'memo.md', 'post_0.txt', 'post_1.md']);
+    expect(fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toBe('# memo');
+    await app.close();
+  });
+
+  test('表示の上限に達しているときは戻さず、ダイアログで知らせること', async ({launch, postsDir}, testInfo) => {
+    putArchives(postsDir, {'2020-01-01_000000_old.txt': 'old'});
+    const app = await launchWithMax(launch, testInfo.outputPath('user-data'), 2);
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await app.evaluate(({dialog}) => {
+      Object.assign(dialog, {showMessageBox: (options: Electron.MessageBoxOptions) => {
+        Reflect.set(globalThis, 'message', options.message);
+        return Promise.resolve({response: 0, checkboxChecked: false});
+      }});
+    });
+    await clickRestore(app, 'old');
+    expect(await app.evaluate(() => Reflect.get(globalThis, 'message'))).toBe('表示できる付箋は 2 枚までです。');
+    expect(await windowCount(app)).toBe(2);
+    expect(archivedFiles(postsDir)).toEqual([['2020-01-01_000000_old.txt', 'old']]);
+    await app.close();
+  });
+
+  test('アーカイブフォルダを外から変えると、メニューにも反映すること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    putArchives(postsDir, {'2020-01-01_000000_a.txt': 'secret'});
+    await expect.poll(() => restoreLabels(app)).toEqual(['secret — 2020/1/1 0:00', 'アーカイブを開く']);
+    fs.unlinkSync(path.join(postsDir, 'archive', '2020-01-01_000000_a.txt'));
+    await expect.poll(() => restoreLabels(app)).toEqual(empty);
+  });
+});
+
 test.describe('右クリックメニュー', () => {
   test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
 
@@ -894,6 +992,17 @@ const archivedFiles = (postsDir: string): [string, string][] => {
   const dir = path.join(postsDir, 'archive');
   return fs.readdirSync(dir).map((file) => [file, fs.readFileSync(path.join(dir, file), 'utf8')]);
 };
+
+// 「アーカイブから戻す」のサブメニューの項目
+const restoreLabels = (app: ElectronApplication) => app.evaluate(({Menu}) =>
+  Menu.getApplicationMenu()?.items.find((item) => item.label === 'ファイル')?.submenu?.items
+    .find((item) => item.label === 'アーカイブから戻す')?.submenu?.items
+    .filter((item) => item.type !== 'separator').map((item) => item.label));
+const clickRestore = (app: ElectronApplication, prefix: string) => app.evaluate(({Menu}, start) => {
+  Menu.getApplicationMenu()?.items.find((item) => item.label === 'ファイル')?.submenu?.items
+    .find((item) => item.label === 'アーカイブから戻す')?.submenu?.items
+    .find((item) => item.label.startsWith(start))?.click();
+}, prefix);
 
 // ファイルメニューの項目を押す
 const clickMenu = (app: ElectronApplication, label: string) =>

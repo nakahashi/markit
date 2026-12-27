@@ -55,6 +55,7 @@ app.on('ready', () => {
   };
 
   postManager.onWaitingChange = updateMenu;
+  postManager.onArchiveChange = updateMenu;
   postManager.onContextMenu = showPostMenu;
   postManager.start(status, firstRun);
 
@@ -98,13 +99,23 @@ ipcMain.on('add-post', () => addPost());
 
 // 新しい付箋を作る（既定は Markdown）。表示の上限に達していて作れないときは、その旨をダイアログで伝える
 function addPost(extension: NewPostExtension = 'md') {
-  if (postManager.add(extension)) {
-    return;
+  if (!postManager.add(extension)) {
+    showFullMessage('新しい付箋を作れます');
   }
+}
+
+// アーカイブした付箋を戻す。表示の上限に達していて戻せないときは、その旨をダイアログで伝える
+function restorePost(fullPath: string) {
+  if (!postManager.restore(fullPath)) {
+    showFullMessage('アーカイブから戻せます');
+  }
+}
+
+function showFullMessage(result: string) {
   void dialog.showMessageBox({
     type: 'info',
     message: `表示できる付箋は ${postManager.maxPosts} 枚までです。`,
-    detail: '使い終わった付箋をアーカイブするかゴミ箱に移すと、新しい付箋を作れます。'
+    detail: `使い終わった付箋をアーカイブするかゴミ箱に移すと、${result}。`
   });
 }
 
@@ -118,6 +129,38 @@ function waitingMenuItems(): MenuItemConstructorOptions[] {
     { label: `表示待ちの付箋: ${count} 枚`, enabled: false },
     { type: 'separator' }
   ];
+}
+
+// 「アーカイブから戻す」に出す件数と、項目に出す内容の文字数
+const MAX_RESTORE_ITEMS = 10;
+const MAX_TITLE_LENGTH = 20;
+
+function restoreMenu(): MenuItemConstructorOptions {
+  const items = postManager.recentArchives(MAX_RESTORE_ITEMS).map(({path: fullPath, title, archivedAt}) => ({
+    // & はメニューでは次の文字をアクセスキーにする記号なので、重ねて文字として出す
+    label: `${truncate(title, MAX_TITLE_LENGTH).replaceAll('&', '&&')} — ${formatArchivedAt(archivedAt)}`,
+    click: () => restorePost(fullPath)
+  }));
+  return {
+    label: 'アーカイブから戻す',
+    submenu: [
+      ...(items.length > 0 ? items : [{ label: 'アーカイブはありません', enabled: false }]),
+      { type: 'separator' },
+      { label: 'アーカイブを開く', click: () => void postManager.openArchive() }
+    ]
+  };
+}
+
+function truncate(text: string, max: number): string {
+  // 絵文字などを途中で切らないよう、文字の単位で数える
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+}
+
+// 12/27 10:30 の形にする。今年でなければ年も付ける
+function formatArchivedAt(date: Date): string {
+  const year = date.getFullYear() === new Date().getFullYear() ? '' : `${date.getFullYear()}/`;
+  return `${year}${date.getMonth() + 1}/${date.getDate()} ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
 // メニュー（macOS）またはトレイメニューを作り直す
@@ -176,19 +219,35 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
   ]).popup({window});
 }
 
-// 付箋フォルダ直下に増えたファイルを付箋として開く（サブフォルダ配下は対象外）
+// 付箋フォルダ直下に増えたファイルを付箋として開く（サブフォルダ配下は対象外）。
+// アーカイブフォルダの中が外で変わったときは、「アーカイブから戻す」を合わせる。
+// アーカイブフォルダはまだないこともあり、単独では監視しにくいので、付箋フォルダと一緒に監視する。
 // 書き込み途中の中身で判定しないよう、書き込みが落ち着いてから 'add' を受け取る
 function watchFolder() {
-  watcher = watch(postManager.folder, {
+  const {folder, archiveFolder} = postManager;
+  watcher = watch(folder, {
     ignoreInitial: true,
-    depth: 0,
+    depth: 1,
+    ignored: (fullPath) => fullPath !== folder && ![folder, archiveFolder].includes(path.dirname(fullPath)),
     awaitWriteFinish: {stabilityThreshold: 300, pollInterval: 100}
   });
   watcher.on('add', (fullPath) => {
-    if (isPostFile(fullPath)) {
+    if (path.dirname(fullPath) === folder && isPostFile(fullPath)) {
       postManager.open(fullPath);
     }
   });
+  watcher.on('all', (_event, fullPath) => {
+    if (path.dirname(fullPath) === archiveFolder) {
+      updateMenuSoon();
+    }
+  });
+}
+
+// まとめて変更されたときに何度も作り直さないよう、少し待ってからメニューを作り直す
+let menuTimer: NodeJS.Timeout | undefined;
+function updateMenuSoon() {
+  clearTimeout(menuTimer);
+  menuTimer = setTimeout(updateMenu, 100);
 }
 
 async function selectFolder() {
@@ -243,7 +302,9 @@ function createMenu() {
         { label: 'アーカイブ', accelerator: ARCHIVE_KEY, click: () => withFocusedPost((w) => postManager.archive(w)) },
         { label: 'ゴミ箱に移す', accelerator: TRASH_KEY, click: closeOrTrash },
         { type: 'separator' },
-        { label: '完全に削除...', accelerator: DELETE_KEY, click: () => withFocusedPost(deletePermanently) }
+        { label: '完全に削除...', accelerator: DELETE_KEY, click: () => withFocusedPost(deletePermanently) },
+        { type: 'separator' },
+        restoreMenu()
       ]
     },
     {
@@ -293,6 +354,7 @@ function createTrayMenu() {
     ...waitingMenuItems(),
     { label: '新しい付箋', click: () => addPost('md') },
     { label: '新しいテキストの付箋', click: () => addPost('txt') },
+    restoreMenu(),
     { label: '設定...', click: () => settingsWindow.open() },
     { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
     { label: 'アーカイブを開く', click: () => void postManager.openArchive() },
