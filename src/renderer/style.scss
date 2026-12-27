@@ -175,6 +175,9 @@ $color-preview-code: #F4F2B0;
   > :first-child { margin-top: 0; }
   > :last-child { margin-bottom: 0; }
 
+  // プレビューできない内容は、入力欄と同じように書いたまま表示する
+  .plain-text { white-space: pre-wrap; }
+
   h1, h2, h3, h4, h5, h6 {
     font-family: inherit;
     font-weight: bold;

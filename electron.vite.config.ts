@@ -18,6 +18,12 @@ export default defineConfig({
   },
   renderer: {
     plugins: [react()],
+    resolve: {
+      alias: {
+        // ブラウザ向けの版は document を使うので、Worker（src/renderer/preview-worker.ts）で動かない。使わない版に揃える
+        'decode-named-character-reference': path.resolve(__dirname, 'node_modules/decode-named-character-reference/index.js')
+      }
+    },
     build: {
       rolldownOptions: {
         input: {

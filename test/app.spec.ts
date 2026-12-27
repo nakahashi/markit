@@ -353,6 +353,49 @@ test.describe('Markdown のプレビューのコードブロック', () => {
   });
 });
 
+test.describe('重い Markdown のプレビュー', () => {
+  test.describe('描画で例外が起きるとき', () => {
+    const content = '>'.repeat(5000);
+    test.use({initialPosts: {'deep.md': content}});
+
+    test('プレーンテキストで表示し、直すとプレビューに戻ること', async ({post, postsDir}) => {
+      await expect(post.locator('.preview .plain-text')).toHaveText(content);
+      await expect(post.locator('.header-button')).toHaveCount(2);
+
+      fs.writeFileSync(path.join(postsDir, 'deep.md'), '# 直した');
+      await expect(post.locator('.preview h1')).toHaveText('直した');
+    });
+  });
+
+  test.describe('変換が終わらないとき', () => {
+    test.use({initialPosts: {'slow.md': '*a_ '.repeat(50_000)}});
+
+    test('固まらずにプレーンテキストで表示し、編集もできること', async ({post}) => {
+      const preview = post.locator('.preview');
+      await expect(preview.locator('.plain-text')).toBeVisible();
+      await expect(preview).toHaveAttribute('aria-busy', 'false', {timeout: 15_000});
+      await expect(preview.locator('.plain-text')).toBeVisible();
+
+      await preview.click();
+      await expect(post.locator('#editor')).toBeFocused();
+    });
+  });
+
+  test.describe('長いだけで重くないとき', () => {
+    const lines = '- [ ] **やること**\n'.repeat(2000);
+    test.use({initialPosts: {'long.md': lines}});
+
+    test('プレビューし、チェックボックスも切り替えられること', async ({post, postsDir}) => {
+      const preview = post.locator('.preview');
+      await expect(preview.locator('li')).toHaveCount(2000, {timeout: 15_000});
+
+      await preview.locator('input').first().click();
+      await expect(preview.locator('input').first()).toBeChecked({timeout: 15_000});
+      await expect.poll(() => fs.readFileSync(path.join(postsDir, 'long.md'), 'utf8')).toBe(lines.replace('[ ]', '[x]'));
+    });
+  });
+});
+
 test.describe('Markdown のプレビューの HTML', () => {
   test.use({initialPosts: {'html.md': '<b>太字</b><img src="x" onerror="document.title=\'xss\'">'}});
 

@@ -1,13 +1,11 @@
 import React, {type ChangeEvent, type FocusEvent, type KeyboardEvent, type MouseEvent} from 'react';
 import {createRoot} from 'react-dom/client';
-import Markdown, {type Components} from 'react-markdown';
-import rehypeHighlight from 'rehype-highlight';
-import remarkGfm from 'remark-gfm';
 import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
 import 'highlight.js/styles/github.css';
 import './style.scss';
 import {editOnEnter, toggleTask} from './markdown-edit';
+import {Preview} from './preview';
 
 // preload で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
 const markit = window.markit;
@@ -46,19 +44,8 @@ interface PostViewState {
   editing: boolean;
 }
 
-const REMARK_PLUGINS = [remarkGfm];
-// 言語名を書いたコードブロックに色を付ける（言語名のないものは推測しない）。よく使う言語だけを入れている
-const REHYPE_PLUGINS = [rehypeHighlight];
-
 // ウィンドウにフォーカスが来てから、この時間内に押したクリックはフォーカスのためのクリックとみなす（ミリ秒）
 const ACTIVATION_CLICK_MS = 100;
-
-// チェックボックスを押せるようにし、リスト項目には元の Markdown のどこから始まるかを持たせる
-const MARKDOWN_COMPONENTS: Components = {
-  li: ({node, ...props}) => <li {...props} data-offset={node?.position?.start.offset}/>,
-  // GFM で出る input はチェックリストのチェックボックスだけ。disabled を外して押せるようにする
-  input: ({node: _node, disabled: _disabled, ...props}) => <input {...props} readOnly/>,
-};
 
 const TEXTAREA_STYLE = {
   hidden: { overflow: 'hidden' },
@@ -180,7 +167,10 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (target instanceof HTMLInputElement && target.type === 'checkbox') {
       // 表示は書き換えた内容から描き直すので、ここでは切り替えない
       event.preventDefault();
-      this.toggleTask(target);
+      // 新しい内容を確かめているあいだは前のプレビューが出ていて、項目の位置がずれているかもしれないので、書き換えない
+      if (event.currentTarget.ariaBusy !== 'true') {
+        this.toggleTask(target);
+      }
       return;
     }
     // 文字を選んでコピーしようとしているときも、編集には戻らない
@@ -283,9 +273,7 @@ class Post extends React.Component<PostProps, PostViewState> {
             onBlur={this.handleBlur}
           />
           {this.showsPreview && (
-            <div className="preview" onMouseDown={this.handlePreviewMouseDown} onClick={this.handlePreviewClick}>
-              <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>{this.state.content}</Markdown>
-            </div>
+            <Preview content={this.state.content} onMouseDown={this.handlePreviewMouseDown} onClick={this.handlePreviewClick}/>
           )}
         </div>
       </div>
