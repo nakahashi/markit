@@ -667,6 +667,25 @@ test('カメラや通知などの権限を、画面に許可しないこと', as
   expect(await states(settings)).toEqual(denied);
 });
 
+test('配布版では環境変数 ELECTRON_RENDERER_URL を無視し、指定された URL を画面として開かないこと', async ({launch, postsDir}, testInfo) => {
+  // 配布版の既定の付箋フォルダは本物の書類フォルダの下なので、必ずテスト用のフォルダを指定しておく
+  fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+  fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({folder: postsDir}));
+
+  const app = await launch({
+    // Electron の app.isPackaged を true にする
+    ELECTRON_FORCE_IS_PACKAGED: 'true',
+    ELECTRON_RENDERER_URL: 'data:text/html,<textarea id="editor">evil</textarea>'
+  });
+  expect(await app.evaluate((electron) => electron.app.isPackaged)).toBe(true);
+  const post = await app.firstWindow();
+  await expect(post.locator('#editor')).toHaveValue('hello');
+  expect(post.url()).toMatch(/^file:.*\/index\.html$/);
+  const settings = await openSettings(app);
+  expect(settings.url()).toMatch(/^file:.*\/settings\.html$/);
+  await app.close();
+});
+
 test.describe('Markdown のプレビューの HTML', () => {
   test.use({initialPosts: {'html.md': '<b>太字</b><img src="x" onerror="document.title=\'xss\'">'}});
 

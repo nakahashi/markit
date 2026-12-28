@@ -3,13 +3,14 @@ import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
 
+import {devServerUrl} from './dev-server';
 import PostManager, {type NewPostExtension} from './post-manager';
 import {handlePostImage, registerPostImageScheme} from './post-image';
 import SettingsWindow from './settings-window';
 import type {AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
-const isDev = Boolean(process.env.ELECTRON_RENDERER_URL);
+const isDev = Boolean(devServerUrl);
 // __dirname は out/main
 const dataRoot = path.resolve(__dirname, isDev ? '../../dev-data' : '../..');
 if (isDev) {

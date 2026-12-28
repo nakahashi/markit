@@ -1,5 +1,6 @@
 import {BrowserWindow, nativeTheme, type IpcMain} from 'electron';
 import path from 'path';
+import {devServerUrl} from './dev-server';
 import type {Settings} from '../shared/types';
 
 // 設定の画面から頼まれる操作。設定そのものはメインプロセス（index.ts / PostManager）が持つ
@@ -72,8 +73,8 @@ export default class SettingsWindow {
     window.setMenu(null);
 
     // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む
-    if (process.env.ELECTRON_RENDERER_URL) {
-      void window.loadURL(`${process.env.ELECTRON_RENDERER_URL}/settings.html`);
+    if (devServerUrl) {
+      void window.loadURL(`${devServerUrl}/settings.html`);
     } else {
       void window.loadFile(path.join(__dirname, '../renderer/settings.html'));
     }

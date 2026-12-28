@@ -4,6 +4,7 @@ import {isUtf8} from 'buffer';
 import path from 'path';
 import fs from 'fs';
 import type {AppStatus, PostInit, PostState} from '../shared/types';
+import {devServerUrl} from './dev-server';
 import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
 import {realPathInside} from './inside';
 
@@ -308,8 +309,8 @@ export default class PostManager {
     instances.set(window, instance);
 
     // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む
-    if (process.env.ELECTRON_RENDERER_URL) {
-      void window.loadURL(process.env.ELECTRON_RENDERER_URL);
+    if (devServerUrl) {
+      void window.loadURL(devServerUrl);
     } else {
       void window.loadFile(path.join(__dirname, '../renderer/index.html'));
     }

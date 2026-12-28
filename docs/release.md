@@ -28,8 +28,10 @@ npm test
 npm run dist
 open lib/bin/markit-darwin-arm64/markit.app
 open lib/markit-mac-arm64.dmg   # 背景の説明とアイコンの位置を見る
+npx electron-fuses read --app lib/bin/markit-darwin-arm64/markit.app   # Fuses の状態を見る
 ```
 
+- Fuses は、`RunAsNode`・`EnableNodeOptionsEnvironmentVariable`・`EnableNodeCliInspectArguments` が Disabled、`EnableEmbeddedAsarIntegrityValidation`・`OnlyLoadAppFromAsar` が Enabled になっていることを確かめます（理由は [セキュリティ](security.md#配布)）。
 - 配布版の付箋フォルダは `~/Documents/markit`、状態ファイルは `~/Library/Application Support/markit/status.json` です。
   手元の `npm start` と同じ状態ファイルを使うので、前回 `npm start` で使ったフォルダが開くことがあります。
 

@@ -10,8 +10,8 @@ interface Fixtures {
   initialPosts: Record<string, string | Uint8Array>;
   appDir: string;
   postsDir: string;
-  // 同じ posts / userData でアプリを起動する（再起動のテスト用）
-  launch: () => Promise<ElectronApplication>;
+  // 同じ posts / userData でアプリを起動する（再起動のテスト用）。env は足す環境変数
+  launch: (env?: Record<string, string>) => Promise<ElectronApplication>;
   app: ElectronApplication;
   post: Page;
 }
@@ -37,8 +37,9 @@ export const test = base.extend<Fixtures>({
   },
 
   launch: async ({appDir}, use, testInfo) => {
-    await use(async () => {
+    await use(async (env) => {
       const app = await electron.launch({
+        env: {...process.env, ...env} as Record<string, string>,
         // 作業中のアプリからフォーカスを奪わないよう、no-focus.cjs をアプリ本体より先に読み込む
         args: ['-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`]
       });
