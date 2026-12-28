@@ -64,6 +64,9 @@ markit は、付箋フォルダに置かれたテキストファイルを自動�
 - 開発用の環境変数 `ELECTRON_RENDERER_URL` は、配布するアプリでは無視する（[dev-server.ts](../src/main/dev-server.ts)）。
 - 画面を外から操作できる `--remote-debugging-port` と `--remote-debugging-pipe` は Fuses では止められないので、配布するアプリでは起動時に外す（[index.ts](../src/main/index.ts)）。
 - GitHub Actions の action は、ハッシュで固定する。
+- GitHub Actions の既定の権限は読み取りだけにし、必要な権限をワークフローに書く。Actions からのプルリクエストの承認は禁止する（GitHub の設定）。
+- リリースのワークフローは、依存パッケージのコードが動くビルドのジョブ（読み取りだけ）と、リリースを作るだけのジョブ（書き込みができる）に分ける（[release.yml](../.github/workflows/release.yml)）。
+- npm のパッケージは、公開から 7 日たっていない版を入れない（[.npmrc](../.npmrc) の `min-release-age`）。細工された版が見つかって取り下げられるまでの時間を置くため。`npm ci` は `package-lock.json` のとおりに入れるので、対象にならない。
 - リリースは GitHub Actions で、`npm ci`（`package-lock.json` のとおりの版）を使って作る。
 - アプリはアドホック署名だけで、Apple の公証は受けていない。自動更新もないので、修正は利用者が新しい版を入れるまで届かない。
 
@@ -71,7 +74,9 @@ markit は、付箋フォルダに置かれたテキストファイルを自動�
 
 ### リリースの前と、大きな脆弱性が見つかったとき
 
-- **Electron を更新する**: 表示に使う Chromium の脆弱性の修正を取り込むため。`npm outdated electron` で確かめる。サポートされるのは新しいほうから 3 つのメジャーバージョンなので、そこから外れないようにする。
+- **Electron を更新する**: 表示に使う Chromium の脆弱性の修正を取り込むため。`npm outdated electron --min-release-age-exclude=electron` で確かめる（付けないと、公開から 7 日たっていない版は出ない）。サポートされるのは新しいほうから 3 つのメジャーバージョンなので、そこから外れないようにする。
+  - 急ぐ脆弱性の修正は、7 日待たずに `npm install -D electron@<版> --min-release-age-exclude=electron` で入れる。待たないのは Electron だけで、その依存パッケージは 7 日待つ。先に [Electron のリリース](https://github.com/electron/electron/releases)で、その版と直った脆弱性を確かめる。急がないときは 7 日待つ。
+  - ほかのパッケージの急ぐ修正も、同じようにその名前だけを外す。`.npmrc` には書かない。
 - **依存パッケージの脆弱性を確かめる**: `npm audit` を実行する。見つかったら、配布するアプリに入るものか、開発やビルドだけで使うものかを見て、急ぐかを決める。
   - どのパッケージも `devDependencies` にあるので、`npm audit --omit=dev` では確かめられない。
 - **GitHub Actions を更新する**: 手順は [リリース手順](release.md#github-actions-を更新する) を参照。

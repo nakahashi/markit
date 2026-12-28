@@ -2,7 +2,7 @@
 
 macOS（Apple Silicon）版を GitHub Releases に置く手順です。Windows 版はまだ配布していません。
 
-`v*` のタグを push すると、GitHub Actions（[.github/workflows/release.yml](../.github/workflows/release.yml)）が次を行います。
+`v*` のタグを push すると、GitHub Actions（[.github/workflows/release.yml](../.github/workflows/release.yml)）が次を行います。1〜3 は読み取りだけの権限の `build` ジョブ、4 は書き込みの権限を持つ `release` ジョブです。
 
 1. タグと `package.json` の `version` が一致し、リリースノートのファイルがあるか確かめる（違えば止まる）
 2. `npm test`（型チェック・lint・ビルド・E2E）
@@ -83,7 +83,9 @@ gh release view v0.2.0       # リリースと添付ファイルを確かめる
 
 ### ワークフローが失敗した（リリースはできていない）
 
-原因を直してから、タグを付け直します。
+`build` が成功していて `release` だけが失敗し、コードを直す必要がないときは、7 日以内なら `gh run rerun <実行の ID> --failed` で `release` だけをやり直せます。
+
+それ以外は、原因を直してから、タグを付け直します。
 
 ```sh
 gh run view --log-failed     # 失敗したログを見る
