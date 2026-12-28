@@ -2,8 +2,8 @@
 <html>
   <head>
     <meta charset="UTF-8">
-    <!-- dev では Vite がスタイルを <style> で挿入するため 'unsafe-inline' が必要 -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:">
+    <!-- 使うものだけを許す。npm run dev で足りない分は electron.vite.config.ts で足す -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
     <title>設定</title>
   </head>
   <body>

@@ -670,6 +670,31 @@ test('カメラや通知などの権限を、画面に許可しないこと', as
   expect(await states(settings)).toEqual(denied);
 });
 
+test('CSP で、画面からファイルの読み込み・フォームの送信・基準の URL の変更をさせないこと', async ({app, post}) => {
+  // それぞれを試し、CSP のどの指定で止まったかを返す。止まらなければ、時間切れで null になる
+  const blocked = (page: Page) => page.evaluate(`(async () => {
+    const attempt = (action) => new Promise((resolve) => {
+      document.addEventListener('securitypolicyviolation', (event) => resolve(event.effectiveDirective), {once: true});
+      setTimeout(() => resolve(null), 2000);
+      action();
+    });
+    const add = (tag, props) => document.body.appendChild(Object.assign(document.createElement(tag), props));
+    return [
+      await attempt(() => fetch('file:///etc/hosts').catch(() => {})),
+      await attempt(() => add('iframe', {src: 'file:///etc/hosts'})),
+      await attempt(() => add('style', {textContent: 'body {}'})),
+      await attempt(() => add('form', {action: 'https://example.invalid/'}).submit()),
+      await attempt(() => add('base', {href: 'https://example.invalid/'}))
+    ];
+  })()`);
+  const directives = ['connect-src', 'frame-src', 'style-src-elem', 'form-action', 'base-uri'];
+
+  // アイコンのフォントは読み込めること
+  expect(await post.evaluate(`document.fonts.load('12px FontAwesome', '\\uf067').then((fonts) => fonts.length)`)).toBe(1);
+  expect(await blocked(post)).toEqual(directives);
+  expect(await blocked(await openSettings(app))).toEqual(directives);
+});
+
 test.describe('配布版', () => {
   // Electron の app.isPackaged を true にして起動し、付箋と設定の画面が開くのを待って、出力を返す。
   // Playwright はデバッグ用のポートでアプリを操作するので使えない。代わりに packaged-probe.cjs が様子を書き出す

@@ -37,7 +37,9 @@ markit は、付箋フォルダに置かれたテキストファイルを自動�
 ### 付箋の内容を表示する
 
 - Markdown は `react-markdown` で変換し、HTML はタグとして解釈せず文字のまま表示する。`rehype-raw` や `dangerouslySetInnerHTML` は使わない。
-- CSP で、外部のスクリプト・画像・通信を止める（[index.html](../src/renderer/index.html)）。
+- CSP は `default-src 'none'` にし、画面で使うものだけを許す（[index.html](../src/renderer/index.html)、[settings.html](../src/renderer/settings.html)）。外部のスクリプト・画像・通信のほか、画面から `fetch` などで `file:` のファイルを読むことも止める。
+  - `'self'` は `file:` のファイルをすべて含むので、必要なものにだけ付ける。
+  - `npm run dev` で足りない分は [electron.vite.config.ts](../electron.vite.config.ts) で足し、HTML の CSP は緩めない。
 - 画像は専用の `post-image:` で読み込み、付箋フォルダの中の画像だけを返す（[post-image.ts](../src/main/post-image.ts)）。フォルダの外のパスは、ファイルに触れる前に外す。
 - リンクは `http:` と `https:` だけを既定のブラウザで開く（`openExternal`）。マウスを乗せると本当の行き先を出し、偽の行き先を書けるタイトルは出さない（[preview.tsx](../src/renderer/preview.tsx)）。
 
