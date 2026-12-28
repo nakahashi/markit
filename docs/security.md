@@ -31,6 +31,7 @@ markit は、付箋フォルダに置かれたテキストファイルを自動�
 - `sandbox` と `contextIsolation` は有効、`nodeIntegration` は無効（どれも Electron の既定値）。`webPreferences` で変えない。
 - 画面に公開するのは、[src/preload/](../src/preload/) に書いた用途の決まった関数だけ。`ipcRenderer` そのものや、パスを受け取ってファイルを読み書きする関数は公開しない。
 - 操作の対象になる付箋は、画面から受け取らず、送信元のウィンドウから決める（[post-manager.ts](../src/main/post-manager.ts) の `resolve`）。設定の操作は、設定のウィンドウからだけ受け付ける（[settings-window.ts](../src/main/settings-window.ts)）。
+- カメラ・位置情報・通知・クリップボードの読み取りなど、画面からの権限の要求はすべて断る（[index.ts](../src/main/index.ts) の `denyPermissions`）。
 - ウィンドウが別のページへ移るのを `will-navigate` で、新しいウィンドウを `setWindowOpenHandler` で止める。
 
 ### 付箋の内容を表示する

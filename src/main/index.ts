@@ -1,4 +1,4 @@
-import {app, BrowserWindow, dialog, ipcMain, Menu, shell, Tray, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents} from 'electron';
+import {app, BrowserWindow, dialog, ipcMain, Menu, session, shell, Tray, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents} from 'electron';
 import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
@@ -63,6 +63,7 @@ app.on('ready', () => {
   postManager.onSettingsChange = saveStatus;
   postManager.onContextMenu = showPostMenu;
   handlePostImage(() => postManager.folder);
+  denyPermissions();
   postManager.start(status, firstRun);
 
   if (process.platform !== 'darwin') {
@@ -80,6 +81,13 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {});
+
+// カメラ・位置情報・通知・クリップボードの読み取りなど、画面からの権限の要求をすべて断る。
+// markit では使わず、何もしないと Electron がすべて許可するため。メニューやキー操作のコピーとペーストには影響しない
+function denyPermissions() {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+}
 
 // 設定を変えたときと、終了時に書き込む
 function saveStatus() {

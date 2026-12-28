@@ -646,6 +646,27 @@ test.describe('重い Markdown のプレビュー', () => {
   });
 });
 
+test('カメラや通知などの権限を、画面に許可しないこと', async ({app, post}) => {
+  // カメラなどは OS の確認が出ないよう、要求せずに状態だけを調べる
+  const states = (page: Page) => page.evaluate(`Promise.all(
+    ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read', 'midi'].map(async (name) =>
+      [name, (await navigator.permissions.query({name})).state]))`);
+  const denied = ['camera', 'microphone', 'geolocation', 'notifications', 'clipboard-read', 'midi'].map((name) => [name, 'denied']);
+  expect(await states(post)).toEqual(denied);
+  // 要求しても許可されないこと
+  expect(await post.evaluate('Notification.requestPermission()')).toBe('denied');
+  expect(await post.evaluate(`navigator.requestMIDIAccess().then(() => 'granted', (error) => error.name)`)).not.toBe('granted');
+
+  // 設定の画面でも同じ
+  const opened = app.waitForEvent('window');
+  await app.evaluate(({Menu}) => {
+    Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label === '設定...')?.click();
+  });
+  const settings = await opened;
+  await settings.waitForLoadState();
+  expect(await states(settings)).toEqual(denied);
+});
+
 test.describe('Markdown のプレビューの HTML', () => {
   test.use({initialPosts: {'html.md': '<b>太字</b><img src="x" onerror="document.title=\'xss\'">'}});
 
