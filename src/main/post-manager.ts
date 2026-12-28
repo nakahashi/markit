@@ -14,7 +14,7 @@ interface Instance extends PostState {
   draft?: string;
   // 最後に保存したときのファイルのサイズと更新日時。外での変更と、自分で保存したものを見分ける
   saved?: {size: number; mtimeMs: number};
-  // 大きくなりすぎたので閉じているところか。何度も知らせないため
+  // 付箋として扱えなくなったので閉じているところか。何度も知らせないため
   closing?: boolean;
 }
 
@@ -34,6 +34,22 @@ const REASON_LABELS: Record<UnopenableReason, string> = {
   tooLarge: '1MB を超えています',
   notUtf8: '文字コードが UTF-8 ではありません',
   outsideLink: '付箋フォルダの外へのリンクです'
+};
+
+// 開いた後に、外での変更で付箋として扱えなくなった理由
+type CloseReason = Extract<UnopenableReason, 'tooLarge' | 'outsideLink'>;
+
+// 付箋を閉じたときに知らせる、理由と戻し方
+const CLOSE_MESSAGES: Record<CloseReason, {reason: string; detail: string}> = {
+  tooLarge: {
+    // 「〇〇」が、に続けるので、数字の前に空白を入れる
+    reason: ' 1MB を超えた',
+    detail: 'ファイルは付箋フォルダに残っています。1MB 以下にすると、また付箋として開きます。'
+  },
+  outsideLink: {
+    reason: '付箋フォルダの外へのリンクに置き換わった',
+    detail: 'リンク先のファイルは変更していません。リンクを普通のファイルに置き換えると、また付箋として開きます。'
+  }
 };
 
 // 開けないファイルのダイアログに並べる件数
@@ -234,8 +250,8 @@ export default class PostManager {
     }
   }
 
-  // 外で大きくなりすぎたファイルの付箋を閉じる。急に消えたように見えないよう、理由を知らせる
-  #closeTooLarge(window: BrowserWindow, instance: Instance) {
+  // 外での変更で扱えなくなったファイルの付箋を閉じる。急に消えたように見えないよう、理由を知らせる
+  #closeWithReason(window: BrowserWindow, instance: Instance, reason: CloseReason) {
     if (instance.closing || window.isDestroyed()) {
       return;
     }
@@ -243,10 +259,10 @@ export default class PostManager {
     const lostDraft = instance.draft !== undefined;
     delete instance.draft;
     window.close();
-    this.#setUnopenable(instance.path, 'tooLarge');
+    this.#setUnopenable(instance.path, reason);
     void this.#showWithFolder({
-      message: `「${path.basename(instance.path)}」が 1MB を超えたので、付箋を閉じました。`,
-      detail: 'ファイルは付箋フォルダに残っています。1MB 以下にすると、また付箋として開きます。' +
+      message: `「${path.basename(instance.path)}」が${CLOSE_MESSAGES[reason].reason}ので、付箋を閉じました。`,
+      detail: CLOSE_MESSAGES[reason].detail +
         (lostDraft ? '\n保存していなかった編集は残っていません。' : '')
     });
   }
@@ -332,12 +348,13 @@ export default class PostManager {
       }
     });
 
-    // 付箋ファイルの変更を画面へ反映し、削除されたり大きくなりすぎたりしたら付箋を閉じる
+    // 付箋ファイルの変更を画面へ反映し、削除されたり扱えなくなったりしたら付箋を閉じる
     const fileWatcher = watch(fullPath);
     fileWatcher.on('change', () => {
-      // アプリごと固まらないよう、読む前に確かめる
-      if (isTooLarge(instance)) {
-        this.#closeTooLarge(window, instance);
+      // アプリごと固まったり、付箋フォルダの外のファイルを見せたりしないよう、読む前に確かめる
+      const reason = closeReason(instance);
+      if (reason) {
+        this.#closeWithReason(window, instance, reason);
         return;
       }
       const content = readPost(fullPath);
@@ -399,15 +416,15 @@ export default class PostManager {
   registerIpc(ipcMain: IpcMain) {
     ipcMain.handle('post:init', (e): PostInit => {
       const {window, instance} = resolve(e.sender);
-      // 開いてから画面の準備ができるまでに大きくなったとき。監視では変更として届かないことがある
-      const tooLarge = isTooLarge(instance);
-      if (tooLarge) {
-        this.#closeTooLarge(window, instance);
+      // 開いてから画面の準備ができるまでに、大きくなったり差し替えられたりしたとき。監視では変更として届かないことがある
+      const reason = closeReason(instance);
+      if (reason) {
+        this.#closeWithReason(window, instance, reason);
       }
       const file = path.basename(instance.path);
       return {
         // 読めなかったときは空の付箋として表示する
-        content: (tooLarge ? null : readPost(instance.path)) ?? '',
+        content: (reason ? null : readPost(instance.path)) ?? '',
         autoResize: instance.autoResize,
         fileName: isMarkitPost(file) ? null : file,
         markdown: isMarkdown(file),
@@ -416,7 +433,13 @@ export default class PostManager {
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
     ipcMain.on('post:save', (e, content: string) => {
-      const {instance} = resolve(e.sender);
+      const {window, instance} = resolve(e.sender);
+      // 監視で変更に気づく前に届いたとき。保存できないので、ここで閉じて知らせる
+      const reason = closeReason(instance);
+      if (reason) {
+        this.#closeWithReason(window, instance, reason);
+        return;
+      }
       delete instance.draft;
       savePost(instance, content);
     });
@@ -617,9 +640,10 @@ function checkFile(fullPath: string, folder: string): 'post' | 'ignored' | Unope
 function isOutsideLink(fullPath: string, folder: string): boolean {
   try {
     return fs.lstatSync(fullPath).isSymbolicLink() && realPathInside(folder, fullPath) === null;
-  } catch {
-    // 行き先を確かめられないときは、安全なほうにする
-    return true;
+  } catch (error) {
+    // ファイルや行き先がないとき（保存の途中で一瞬消えたときなど）は、触れる外のファイルもない。
+    // それ以外の理由で行き先を確かめられないときは、安全なほうにする
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
   }
 }
 
@@ -715,9 +739,9 @@ function readPost(fullPath: string): string | null {
 
 // 中身が変わったときだけ書き込む（更新日時を変えないため）。
 // ファイルがなくなっていたら（外で削除・移動されたなど）作り直さない。
-// 外で大きくなりすぎていたら、前の内容で上書きしないよう書き込まない（付箋は監視のほうで閉じる）
+// 外で大きくなりすぎたり、付箋フォルダの外へのリンクに置き換わったりしていたら、上書きしないよう書き込まない
 function savePost(instance: Instance, content: string) {
-  if (isTooLarge(instance)) {
+  if (closeReason(instance)) {
     return;
   }
   const current = readPost(instance.path);
@@ -726,6 +750,16 @@ function savePost(instance: Instance, content: string) {
     const {size, mtimeMs} = fs.statSync(instance.path);
     instance.saved = {size, mtimeMs};
   }
+}
+
+// 開いている付箋のファイルが、外での変更で付箋として扱えなくなっていれば、その理由を返す。
+// ファイルは開いた後に差し替えられることもあるので、読み書きの直前に毎回調べる
+function closeReason(instance: Instance): CloseReason | null {
+  // 付箋は必ず付箋フォルダの直下にある。フォルダの変更中でも、開いたときのフォルダで調べる
+  if (isOutsideLink(instance.path, path.dirname(instance.path))) {
+    return 'outsideLink';
+  }
+  return isTooLarge(instance) ? 'tooLarge' : null;
 }
 
 // 開いている付箋のファイルが、外での変更で最大サイズを超えたか。

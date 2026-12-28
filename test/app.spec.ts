@@ -249,6 +249,105 @@ test.describe('開いた後に 1MB を超えたファイル', () => {
   });
 });
 
+test.describe('開いた後にシンボリックリンクに置き換わったファイル', () => {
+  test.use({initialPosts: {'memo.txt': 'memo'}});
+
+  // 監視に消えたと思われないよう、別の場所に作ったリンクで一度に置き換える
+  const replaceWithLink = (target: string, file: string, temp: string) => {
+    fs.symlinkSync(target, temp);
+    fs.renameSync(temp, file);
+  };
+
+  test('外へのリンクなら付箋を閉じて理由を知らせ、外のファイルを読み書きしないこと', async ({app, post, postsDir}, testInfo) => {
+    const outside = testInfo.outputPath('outside.txt');
+    const file = path.join(postsDir, 'memo.txt');
+    fs.writeFileSync(outside, 'outside');
+    await expect(post.locator('#editor')).toHaveValue('memo');
+    await recordDialogs(app);
+    // 画面に送った内容を記録する
+    await app.evaluate(({BrowserWindow}) => {
+      const sent: unknown[] = [];
+      Reflect.set(globalThis, 'sent', sent);
+      const {webContents} = BrowserWindow.getAllWindows()[0];
+      const send = webContents.send.bind(webContents);
+      webContents.send = (channel: string, ...args: unknown[]) => {
+        sent.push(channel, ...args);
+        send(channel, ...args);
+      };
+    });
+    await post.locator('#editor').fill('編集中');
+
+    replaceWithLink(outside, file, testInfo.outputPath('link'));
+
+    await expect.poll(() => windowCount(app)).toBe(0);
+    expect(await app.evaluate(() => Reflect.get(globalThis, 'sent') as unknown[])).not.toContain('outside');
+    expect(fs.readFileSync(outside, 'utf8')).toBe('outside');
+    expect(await recordedDialogs(app)).toEqual([
+      expect.stringMatching(/^「memo\.txt」が付箋フォルダの外へのリンクに置き換わったので、付箋を閉じました。\n[^]*保存していなかった編集は残っていません。$/)
+    ]);
+    await expect.poll(() => unopenableLabel(app)).toBe('開けないファイル: 1 件...');
+
+    // 普通のファイルに戻すと、また付箋として開くこと
+    fs.unlinkSync(file);
+    fs.writeFileSync(file, '戻した');
+    await expect.poll(() => windowCount(app)).toBe(1);
+    await expect.poll(() => unopenableLabel(app)).toBe(null);
+  });
+
+  test('変更に気づく前に保存しても、外のファイルを書き換えずに閉じること', async ({app, post, postsDir}, testInfo) => {
+    const outside = testInfo.outputPath('outside.txt');
+    fs.writeFileSync(outside, 'outside');
+    await expect(post.locator('#editor')).toHaveValue('memo');
+    await recordDialogs(app);
+
+    // 監視の通知が割り込まないよう、メインプロセスで置き換えと保存を続けて行う
+    await app.evaluate(({BrowserWindow, ipcMain}, {file, target}) => {
+      const {unlinkSync, symlinkSync} = process.getBuiltinModule('fs');
+      unlinkSync(file);
+      symlinkSync(target, file);
+      const {webContents} = BrowserWindow.getAllWindows()[0];
+      ipcMain.emit('post:draft', {sender: webContents}, '編集中');
+      ipcMain.emit('post:save', {sender: webContents}, '編集中');
+    }, {file: path.join(postsDir, 'memo.txt'), target: outside});
+
+    await expect.poll(() => windowCount(app)).toBe(0);
+    expect(fs.readFileSync(outside, 'utf8')).toBe('outside');
+    expect(await recordedDialogs(app)).toEqual([
+      expect.stringContaining('保存していなかった編集は残っていません。')
+    ]);
+  });
+
+  test('変更に気づく前に終了しても、未保存の編集で外のファイルを書き換えないこと', async ({launch, postsDir}, testInfo) => {
+    const outside = testInfo.outputPath('outside.txt');
+    fs.writeFileSync(outside, 'outside');
+    const app = await launch();
+    await expect((await app.firstWindow()).locator('#editor')).toHaveValue('memo');
+
+    const closed = app.waitForEvent('close');
+    await app.evaluate(({app: electronApp, BrowserWindow, ipcMain}, {file, target}) => {
+      const {unlinkSync, symlinkSync} = process.getBuiltinModule('fs');
+      unlinkSync(file);
+      symlinkSync(target, file);
+      ipcMain.emit('post:draft', {sender: BrowserWindow.getAllWindows()[0].webContents}, '編集中');
+      electronApp.quit();
+    }, {file: path.join(postsDir, 'memo.txt'), target: outside});
+    await closed;
+
+    expect(fs.readFileSync(outside, 'utf8')).toBe('outside');
+  });
+
+  test('付箋フォルダの中へのリンクなら、閉じずにリンク先の内容を表示すること', async ({app, post, postsDir}, testInfo) => {
+    fs.mkdirSync(path.join(postsDir, 'sub'));
+    fs.writeFileSync(path.join(postsDir, 'sub', 'inside.txt'), 'inside');
+    await expect(post.locator('#editor')).toHaveValue('memo');
+
+    replaceWithLink(path.join('sub', 'inside.txt'), path.join(postsDir, 'memo.txt'), testInfo.outputPath('link'));
+
+    await expect(post.locator('#editor')).toHaveValue('inside');
+    expect(await windowCount(app)).toBe(1);
+  });
+});
+
 test.describe('JavaScript のオブジェクトが元から持つ名前のファイル', () => {
   // ['__proto__'] と書かないと、キーではなくプロトタイプの指定になる
   test.use({initialPosts: {constructor: 'a', toString: 'b', ['__proto__']: 'c', 'memo.txt': 'd'}});
