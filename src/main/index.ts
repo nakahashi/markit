@@ -20,6 +20,13 @@ if (isDev) {
 const STATUS_FILE = path.join(app.getPath('userData'), './status.json');
 const DEFAULT_MAX_POSTS = 30;
 
+// 配布版では、ほかのプログラムがデバッグ機能で画面を操作し、付箋を読み書きできないようにする。
+// Electron がポートを開くのは ready の直前なので、ここで外せば間に合う。Fuses には止める設定がない
+if (app.isPackaged) {
+  app.commandLine.removeSwitch('remote-debugging-port');
+  app.commandLine.removeSwitch('remote-debugging-pipe');
+}
+
 registerPostImageScheme();
 
 const postManager = new PostManager();

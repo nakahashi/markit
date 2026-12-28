@@ -60,6 +60,7 @@ markit は、付箋フォルダに置かれたテキストファイルを自動�
   - `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`、`--inspect` を効かなくする。
   - `app.asar` だけからアプリを読み込み、書き換えられていたら起動しない。
 - 開発用の環境変数 `ELECTRON_RENDERER_URL` は、配布するアプリでは無視する（[dev-server.ts](../src/main/dev-server.ts)）。
+- 画面を外から操作できる `--remote-debugging-port` と `--remote-debugging-pipe` は Fuses では止められないので、配布するアプリでは起動時に外す（[index.ts](../src/main/index.ts)）。
 - GitHub Actions の action は、ハッシュで固定する。
 - リリースは GitHub Actions で、`npm ci`（`package-lock.json` のとおりの版）を使って作る。
 - アプリはアドホック署名だけで、Apple の公証は受けていない。自動更新もないので、修正は利用者が新しい版を入れるまで届かない。

@@ -1,5 +1,8 @@
+import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import type {Readable, Writable} from 'node:stream';
+import electronPath from 'electron';
 import type {ElectronApplication, Page, TestInfo} from '@playwright/test';
 import {test, expect} from './fixtures';
 import type {AppStatus} from '../src/shared/types';
@@ -667,23 +670,57 @@ test('カメラや通知などの権限を、画面に許可しないこと', as
   expect(await states(settings)).toEqual(denied);
 });
 
-test('配布版では環境変数 ELECTRON_RENDERER_URL を無視し、指定された URL を画面として開かないこと', async ({launch, postsDir}, testInfo) => {
-  // 配布版の既定の付箋フォルダは本物の書類フォルダの下なので、必ずテスト用のフォルダを指定しておく
-  fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
-  fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({folder: postsDir}));
+test.describe('配布版', () => {
+  // Electron の app.isPackaged を true にして起動し、付箋と設定の画面が開くのを待って、出力を返す。
+  // Playwright はデバッグ用のポートでアプリを操作するので使えない。代わりに packaged-probe.cjs が様子を書き出す
+  const runPackaged = async (appDir: string, testInfo: TestInfo, args: string[], env: Record<string, string> = {}) => {
+    // 配布版の既定の付箋フォルダは本物の書類フォルダの下なので、必ずテスト用のフォルダを指定しておく
+    const userData = testInfo.outputPath('user-data');
+    fs.mkdirSync(userData, {recursive: true});
+    fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({folder: path.join(appDir, 'posts')}));
 
-  const app = await launch({
-    // Electron の app.isPackaged を true にする
-    ELECTRON_FORCE_IS_PACKAGED: 'true',
-    ELECTRON_RENDERER_URL: 'data:text/html,<textarea id="editor">evil</textarea>'
+    const child = spawn(electronPath as unknown as string, [
+      '-r', path.join(__dirname, 'no-focus.cjs'), '-r', path.join(__dirname, 'packaged-probe.cjs'),
+      appDir, `--user-data-dir=${userData}`, ...args
+    ], {
+      env: {...process.env, ELECTRON_FORCE_IS_PACKAGED: 'true', ...env},
+      // 3 と 4 は --remote-debugging-pipe が要求の受け取りと応答に使う
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe']
+    });
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    const output = {log: '', pipe: ''};
+    child.stdout?.on('data', (data) => { output.log += data; });
+    child.stderr?.on('data', (data) => { output.log += data; });
+    const [requests, responses] = [child.stdio[3] as Writable, child.stdio[4] as Readable];
+    responses.on('data', (data) => { output.pipe += data; });
+    // アプリが読まずに終了すると書き込みが失敗するが、応答がないことだけを見るので構わない
+    requests.on('error', () => {});
+    requests.write('{"id":1,"method":"Browser.getVersion"}\0');
+    try {
+      await expect.poll(() => output.log, {timeout: 15_000}).toMatch(/loaded=.*\/settings\.html/);
+    } finally {
+      child.kill();
+      await exited;
+    }
+    return output;
+  };
+
+  test('環境変数 ELECTRON_RENDERER_URL を無視し、指定された URL を画面として開かないこと', async ({appDir}, testInfo) => {
+    const {log} = await runPackaged(appDir, testInfo, [], {ELECTRON_RENDERER_URL: 'data:text/html,evil'});
+    expect(log).toMatch(/packaged=true loaded=file:.*\/index\.html/);
+    expect(log).toMatch(/packaged=true loaded=file:.*\/settings\.html/);
+    expect(log).not.toContain('loaded=data:');
   });
-  expect(await app.evaluate((electron) => electron.app.isPackaged)).toBe(true);
-  const post = await app.firstWindow();
-  await expect(post.locator('#editor')).toHaveValue('hello');
-  expect(post.url()).toMatch(/^file:.*\/index\.html$/);
-  const settings = await openSettings(app);
-  expect(settings.url()).toMatch(/^file:.*\/settings\.html$/);
-  await app.close();
+
+  // 両方を付けるとパイプだけが使われるので、1 つずつ確かめる
+  for (const option of ['--remote-debugging-port=0', '--remote-debugging-pipe']) {
+    test(`${option} を付けても、外から画面を操作できないこと`, async ({appDir}, testInfo) => {
+      const {log, pipe} = await runPackaged(appDir, testInfo, [option]);
+      expect(log).toContain('packaged=true');
+      expect(log).not.toContain('DevTools listening');
+      expect(pipe).toBe('');
+    });
+  }
 });
 
 test.describe('Markdown のプレビューの HTML', () => {
