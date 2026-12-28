@@ -3,6 +3,7 @@ lib
 posts
 dev-data
 out
+/tmp
 
 # Claude Code（個人用の指示）
 CLAUDE.local.md
