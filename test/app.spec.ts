@@ -1543,6 +1543,34 @@ const selectFolderInSettings = async (app: ElectronApplication, settings: Page, 
   await settings.locator('#select-folder').click();
 };
 
+test('「markit について」でバージョンを見せ、ボタンを押したときだけ Web サイトを開くこと', async ({app, post: _post, appDir}) => {
+  const {version} = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')) as {version: string};
+  await recordOpenExternal(app);
+
+  // ダイアログで button を押したことにして「markit について」を選び、ダイアログの内容を返す
+  const showAbout = (button: string) => app.evaluate(async ({dialog, Menu}, name) => {
+    let shown: Electron.MessageBoxOptions | undefined;
+    Object.assign(dialog, {showMessageBox: (options: Electron.MessageBoxOptions) => {
+      shown = options;
+      return Promise.resolve({response: options.buttons?.indexOf(name) ?? -1, checkboxChecked: false});
+    }});
+    Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label === 'markit について')?.click();
+    // ボタンを押した後の処理が終わるのを待つ
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return shown;
+  }, button);
+
+  expect(await showAbout('OK')).toMatchObject({
+    message: 'markit',
+    detail: `バージョン ${version}\nhttps://nakahashi.github.io/markit/`,
+    buttons: ['OK', 'Web サイトを開く']
+  });
+  expect(await openedUrls(app)).toEqual([]);
+
+  await showAbout('Web サイトを開く');
+  expect(await openedUrls(app)).toEqual(['https://nakahashi.github.io/markit/']);
+});
+
 test.describe('設定', () => {
   test('アプリのメニューの「設定...」は Cmd+, で、付箋フォルダと削除の確認の設定を表示すること', async ({app, post: _post, postsDir}) => {
     expect(await appMenuItem(app, '設定...')).toEqual({accelerator: 'Cmd+,'});
