@@ -1,0 +1,61 @@
+# Issue に factory:implement ラベルを付けると、Claude が実装してドラフト PR を作る（ファクトリーの実装タスク）
+# 手順は .claude/skills/implement-issue/SKILL.md。PR のマージと Issue を閉じるのは人がやる
+# Ubuntu で動くので、回せるのは typecheck・lint・build まで。E2E は PR を手元で確かめるときに回す
+name: factory-implement
+
+on:
+  issues:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  implement:
+    # 公開リポジトリなので、リポジトリのオーナー本人がこのラベルを付けたときだけ動かす
+    if: github.event.label.name == 'factory:implement' && github.event.sender.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Claude GitHub App のトークンを OIDC で受け取るために id-token: write が要る
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    # 同じ Issue の二重実行を防ぐ。実行中のものは取り消さず、終わるまで待たせる
+    # ジョブに置くのは、ほかのラベルを付けたときのスキップされる実行を同じグループに入れないため
+    concurrency:
+      group: factory-implement-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # mise.toml の Node を使う
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # .claude/settings.json の ask にある git push は、承認する人がいない Actions では拒否になる
+      # このランナーの中でだけ ask から外し、変更がコミットに入らないように git に無視させる
+      - name: Allow git push in this runner
+        run: |
+          jq '.permissions.ask -= ["Bash(git push *)"]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
+          mv "$RUNNER_TEMP/settings.json" .claude/settings.json
+          git update-index --skip-worktree .claude/settings.json
+
+      # 許可リストを厳密に効かせるため acceptEdits にする（既定の auto では、リストにないコマンドも安全レビューを通れば動く）
+      # gh は Issue と PR の読み書きに必要なものだけを許す。gh pr merge や gh issue close は許さない
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: /implement-issue ${{ github.event.issue.number }}
+          claude_args: >-
+            --max-turns 60
+            --permission-mode acceptEdits
+            --allowedTools
+            "Read,Edit,Write,Glob,Grep,TodoWrite,Read(//tmp/**),Edit(//tmp/**),Write(//tmp/**)"
+            "Bash(npm ci --force --ignore-scripts),Bash(npm run typecheck),Bash(npm run lint),Bash(npm run lint:fix),Bash(npm run build)"
+            "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
+            "Bash(git switch -c factory/issue-*),Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
+            "Bash(git push -u origin factory/issue-*),Bash(git push origin factory/issue-*)"
+            "Bash(gh issue view *),Bash(gh issue comment *),Bash(gh issue edit *)"
+            "Bash(gh pr list *),Bash(gh pr view *),Bash(gh pr create *),Bash(gh pr edit *)"
