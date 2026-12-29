@@ -23,9 +23,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-    env:
-      # このジョブでは Electron を起動しないので、本体のダウンロードを省く
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,7 +37,10 @@ jobs:
           path: ~/.npm
           key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
 
-      - run: npm ci
+      # dmg を作る appdmg とその依存は macOS 専用なので、Linux では OS の指定を無視して入れる（--force）
+      # 入れたうえで、Linux ではビルドできないネイティブモジュールのスクリプトは動かさない（--ignore-scripts）
+      # このジョブでは dmg も Electron も使わないので、どちらも動かなくてよい
+      - run: npm ci --force --ignore-scripts
 
       - run: npm run typecheck
 
