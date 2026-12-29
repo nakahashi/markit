@@ -42,10 +42,10 @@ const settingsWindow = new SettingsWindow({
   }
 });
 settingsWindow.registerIpc(ipcMain);
+const updater = new Updater();
 let watcher: FSWatcher | null = null;
 // ガベージコレクションで消えないよう参照を持っておく
 let tray: Tray | null = null;
-let updater: Updater | null = null;
 
 app.on('ready', () => {
   // 状態ファイルは終了時に必ず書くので、なければ初めての起動とみなす
@@ -73,6 +73,7 @@ app.on('ready', () => {
   postManager.onArchiveChange = updateMenu;
   postManager.onSettingsChange = saveStatus;
   postManager.onContextMenu = showPostMenu;
+  updater.onStateChange = updateMenu;
   handlePostImage(() => postManager.folder);
   denyPermissions();
   postManager.start(status, firstRun);
@@ -84,9 +85,6 @@ app.on('ready', () => {
   updateMenu();
 
   watchFolder();
-
-  updater = new Updater(typeof saved.lastUpdateCheck === 'string' ? saved.lastUpdateCheck : undefined, saveStatus);
-  updater.start();
 });
 
 app.on('before-quit', () => {
@@ -103,9 +101,9 @@ function denyPermissions() {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
-// 設定を変えたとき、新しい版を確認したとき、終了時に書き込む
+// 設定を変えたときと、終了時に書き込む
 function saveStatus() {
-  fs.writeFileSync(STATUS_FILE, JSON.stringify({...postManager.status, lastUpdateCheck: updater?.lastCheck}, null, '  '));
+  fs.writeFileSync(STATUS_FILE, JSON.stringify(postManager.status, null, '  '));
 }
 
 // パッケージ化したアプリではバンドル（app.asar）内に書き込めないので、書類フォルダの下に置く
@@ -164,6 +162,18 @@ async function showAbout() {
   });
   if (response === 1) {
     await shell.openExternal(WEBSITE_URL);
+  }
+}
+
+// 「更新を確認...」。確認やダウンロードのあいだは、何をしているかを出して押せなくする
+function updateMenuItem(): MenuItemConstructorOptions {
+  switch (updater.state) {
+    case 'checking':
+      return { label: '更新を確認しています...', enabled: false };
+    case 'downloading':
+      return { label: '更新をダウンロードしています...', enabled: false };
+    case 'idle':
+      return { label: '更新を確認...', icon: menuIcon('arrow.triangle.2.circlepath'), click: () => void updater.check() };
   }
 }
 
@@ -336,6 +346,7 @@ function createMenu() {
       submenu: [
         ...unopenedMenuItems(),
         { label: `${app.name} について`, icon: menuIcon('info.circle'), click: () => void showAbout() },
+        updateMenuItem(),
         { type: 'separator' },
         { label: '設定...', icon: menuIcon('gearshape'), accelerator: 'Cmd+,', click: () => settingsWindow.open() },
         { type: 'separator' },

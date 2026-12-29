@@ -4,23 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
 import {test, expect} from '@playwright/test';
-import {bundleOf, canReplace, downloadDmg, fetchLatestRelease, installDmg, isCheckDue, isNewer, parseRelease} from '../src/main/update';
+import {bundleOf, canReplace, downloadDmg, fetchLatestRelease, installDmg, isNewer, parseRelease} from '../src/main/update';
 
-// アプリを起動せずに、更新の処理だけを確かめる。確認の時期とダイアログは app.spec.ts で確かめる
+// アプリを起動せずに、更新の処理だけを確かめる。メニューとダイアログは app.spec.ts で確かめる
 
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex');
 const releaseJson = (asset: object = {}, tag = 'v1.2.3') => ({
   tag_name: tag,
   assets: [{name: 'markit-mac-arm64.dmg', size: 3, digest: `sha256:${sha256('dmg')}`, ...asset}]
-});
-
-test('前の確認から 1 日たったときと、前の確認の日時が使えないときに確認すること', () => {
-  const now = Date.parse('2026-12-29T12:00:00Z');
-  expect(isCheckDue('2026-12-28T12:00:01Z', now)).toBe(false);
-  expect(isCheckDue('2026-12-28T12:00:00Z', now)).toBe(true);
-  expect(isCheckDue(undefined, now)).toBe(true);
-  expect(isCheckDue('壊れた値', now)).toBe(true);
-  expect(isCheckDue('2027-01-01T00:00:00Z', now)).toBe(true);
 });
 
 test('バージョンを文字ではなく数字として比べること', () => {

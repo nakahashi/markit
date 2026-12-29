@@ -698,11 +698,11 @@ test('CSP で、画面からファイルの読み込み・フォームの送信�
 test.describe('配布版', () => {
   // Electron の app.isPackaged を true にして起動し、付箋と設定の画面が開くのを待って、出力を返す。
   // Playwright はデバッグ用のポートでアプリを操作するので使えない。代わりに packaged-probe.cjs が様子を書き出す
-  const runPackaged = async (appDir: string, testInfo: TestInfo, args: string[], env: Record<string, string> = {}, status: Partial<AppStatus> = {}) => {
+  const runPackaged = async (appDir: string, testInfo: TestInfo, args: string[], env: Record<string, string> = {}) => {
     // 配布版の既定の付箋フォルダは本物の書類フォルダの下なので、必ずテスト用のフォルダを指定しておく
     const userData = testInfo.outputPath('user-data');
     fs.mkdirSync(userData, {recursive: true});
-    fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({folder: path.join(appDir, 'posts'), ...status}));
+    fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({folder: path.join(appDir, 'posts')}));
 
     const child = spawn(electronPath as unknown as string, [
       '-r', path.join(__dirname, 'no-focus.cjs'), '-r', path.join(__dirname, 'packaged-probe.cjs'),
@@ -746,38 +746,6 @@ test.describe('配布版', () => {
       expect(pipe).toBe('');
     });
   }
-
-  test.describe('新しい版の確認', () => {
-    // 配布しているのは Apple Silicon の macOS 版だけなので、ほかでは確認しない
-    test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
-
-    const readStatus = (testInfo: TestInfo) =>
-      JSON.parse(fs.readFileSync(path.join(testInfo.outputPath('user-data'), 'status.json'), 'utf8')) as AppStatus;
-    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-
-    test('前の確認から 1 日たっていれば確認し、新しい版があれば更新するかを聞くこと', async ({appDir}, testInfo) => {
-      const lastUpdateCheck = hoursAgo(25);
-      const {log} = await runPackaged(appDir, testInfo, [], {PROBE_LATEST_VERSION: '999.0.0'}, {lastUpdateCheck});
-      expect(log).toContain('fetch= https://api.github.com/repos/nakahashi/markit/releases/latest');
-      expect(log).toContain('dialog=markit 999.0.0 が公開されています。 [更新,あとで]');
-      // 「あとで」を選んだら、ダウンロードしない
-      expect(log).not.toContain('/releases/download/');
-      expect(Date.parse(readStatus(testInfo).lastUpdateCheck ?? '')).toBeGreaterThan(Date.parse(lastUpdateCheck));
-    });
-
-    test('新しい版がなければ、何も聞かないこと', async ({appDir}, testInfo) => {
-      const {log} = await runPackaged(appDir, testInfo, []);
-      expect(log).toContain('fetch=');
-      expect(log).not.toContain('dialog=');
-      expect(readStatus(testInfo).lastUpdateCheck).toBeDefined();
-    });
-
-    test('前の確認から 1 日たっていなければ、確認しないこと', async ({appDir}, testInfo) => {
-      const {log} = await runPackaged(appDir, testInfo, [], {PROBE_LATEST_VERSION: '999.0.0'}, {lastUpdateCheck: hoursAgo(23)});
-      expect(log).not.toContain('fetch=');
-      expect(log).not.toContain('dialog=');
-    });
-  });
 });
 
 test.describe('Markdown のプレビューの HTML', () => {
@@ -1808,6 +1776,85 @@ test('「markit について」でバージョンを見せ、ボタンを押し�
 
   await showAbout('Web サイトを開く');
   expect(await openedUrls(app)).toEqual(['https://nakahashi.github.io/markit/']);
+});
+
+test.describe('更新を確認', () => {
+  // GitHub の応答とダイアログを差し替えて「更新を確認...」を選び、出たダイアログの内容を返す。
+  // version がなければ、接続できないことにする。button は押したことにするボタン
+  const check = (app: ElectronApplication, version: string | null, button: string) =>
+    app.evaluate(async ({dialog, Menu, net}, args) => {
+      const labels = () => Menu.getApplicationMenu()?.items[0].submenu?.items.map(({label, enabled}) => ({label, enabled})) ?? [];
+      const shown: Pick<Electron.MessageBoxOptions, 'message' | 'detail' | 'buttons'>[] = [];
+      const urls: string[] = [];
+      Object.assign(net, {fetch: async (url: string) => {
+        urls.push(url);
+        if (!args.version) {
+          throw new Error('net::ERR_INTERNET_DISCONNECTED');
+        }
+        return Response.json({
+          tag_name: `v${args.version}`,
+          assets: [{name: 'markit-mac-arm64.dmg', size: 1, digest: `sha256:${'0'.repeat(64)}`}]
+        });
+      }});
+      Object.assign(dialog, {showMessageBox: async ({message, detail, buttons, cancelId}: Electron.MessageBoxOptions) => {
+        shown.push({message, detail, buttons});
+        const index = buttons?.indexOf(args.button) ?? -1;
+        return {response: index >= 0 ? index : cancelId ?? 0, checkboxChecked: false};
+      }});
+
+      Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label === '更新を確認...')?.click();
+      const during = labels().find(({label}) => label.startsWith('更新を'));
+      const deadline = Date.now() + 5000;
+      while (!labels().some(({label}) => label === '更新を確認...') && Date.now() < deadline) {
+        // oxlint-disable-next-line no-await-in-loop -- 終わって項目が元に戻るのを待つ
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return {during, shown, urls, after: labels().find(({label}) => label.startsWith('更新を'))};
+    }, {version, button});
+
+  test.skip(process.platform !== 'darwin', 'macOS のメニューだけにあるため');
+
+  test('最新なら「更新」を出さずに知らせ、確認のあいだは項目を押せなくすること', async ({app, post: _post, appDir}) => {
+    const {version} = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')) as {version: string};
+    // 選ぶまでは確認しない
+    expect(await check(app, version, 'OK')).toEqual({
+      during: {label: '更新を確認しています...', enabled: false},
+      shown: [{message: 'markit は最新です。', detail: `バージョン ${version}`, buttons: ['OK']}],
+      urls: ['https://api.github.com/repos/nakahashi/markit/releases/latest'],
+      after: {label: '更新を確認...', enabled: true}
+    });
+  });
+
+  test('新しい版があれば知らせ、「更新」を選んだときだけダウンロードし、失敗したら知らせること', async ({app, post: _post}) => {
+    test.skip(process.arch !== 'arm64', '入れ替えられるのは Apple Silicon 版だけのため');
+    // 配布版として動いていることにする。偽の dmg は大きさもハッシュも合わないので、入れ替えには進まない
+    await app.evaluate(({app: electronApp}) => {
+      Object.defineProperty(electronApp, 'isPackaged', {value: true});
+    });
+
+    const later = await check(app, '999.0.0', 'あとで');
+    expect(later.shown).toMatchObject([{message: '新しいバージョンがあります。', buttons: ['更新', 'あとで']}]);
+    expect(later.shown[0].detail).toContain('→ 999.0.0');
+    expect(later.urls).toHaveLength(1);
+
+    const updated = await check(app, '999.0.0', '更新');
+    expect(updated.urls[1]).toBe('https://github.com/nakahashi/markit/releases/download/v999.0.0/markit-mac-arm64.dmg');
+    expect(updated.shown[1]).toMatchObject({message: 'markit を更新できませんでした。', detail: expect.stringContaining('壊れています')});
+    expect(updated.after).toEqual({label: '更新を確認...', enabled: true});
+  });
+
+  test('自動で入れ替えられないときは、ダウンロードページを開くこと', async ({app, post: _post}) => {
+    await recordOpenExternal(app);
+    const {shown, urls} = await check(app, '999.0.0', 'ダウンロードページを開く');
+    expect(shown).toMatchObject([{buttons: ['ダウンロードページを開く', 'あとで']}]);
+    expect(urls).toHaveLength(1);
+    expect(await openedUrls(app)).toEqual(['https://github.com/nakahashi/markit/releases/latest']);
+  });
+
+  test('確認できなかったときは、理由を知らせること', async ({app, post: _post}) => {
+    const {shown} = await check(app, null, '閉じる');
+    expect(shown).toMatchObject([{message: '更新を確認できませんでした。', detail: expect.stringContaining('ERR_INTERNET_DISCONNECTED')}]);
+  });
 });
 
 test.describe('設定', () => {

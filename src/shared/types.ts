@@ -30,8 +30,6 @@ export interface AppStatus {
   confirmPermanentDelete: boolean;
   // 初めてアーカイブしたときのお知らせを出したか
   archiveNoticeShown: boolean;
-  // 新しい版があるかを最後に確認した日時（ISO 8601）。まだ確認していなければない
-  lastUpdateCheck?: string;
   posts: Record<string, PostState>;
 }
 

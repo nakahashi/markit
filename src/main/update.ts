@@ -13,8 +13,6 @@ const LATEST_RELEASE_URL = `https://api.github.com/repos/${REPOSITORY}/releases/
 
 export const RELEASES_URL = `https://github.com/${REPOSITORY}/releases/latest`;
 
-// 前の確認からこれだけたったら、また確認する
-const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 const CHECK_TIMEOUT = 30 * 1000;
 const DOWNLOAD_TIMEOUT = 30 * 60 * 1000;
 // ディスクを使い切らないよう、これより大きい dmg は受け取らない（今の dmg は約 90MB）
@@ -31,12 +29,6 @@ export interface Release {
   size: number;
   // dmg の SHA-256（16 進数）
   sha256: string;
-}
-
-// 確認する時期か。時計が戻されて前の確認が未来になっているときも確認する
-export function isCheckDue(lastCheck: string | undefined, now: number): boolean {
-  const elapsed = now - Date.parse(lastCheck ?? '');
-  return !(elapsed >= 0 && elapsed < CHECK_INTERVAL);
 }
 
 // 1.10.0 と 1.9.0 や、13.0 と 13.6.1 を、数字の区切りごとに比べる
