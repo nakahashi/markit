@@ -1,0 +1,65 @@
+# PR と main への push で、Ubuntu で回せるチェック（typecheck・lint・build）を回す
+# Electron の E2E は macOS が必要で、ランナーの空き待ちが長く PR の関門に向かないので、ここでは回さない
+# E2E は手元で回す。CI の macOS で回したいときは e2e-mac.yml を手動で起動する。タグを打ったときは release.yml が全件を回す
+name: ci
+
+# パスフィルタは付けない。required check にしたとき、スキップされて待ち続ける状態を避けるため
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+# 同じ PR の古い実行は取り消す。main への push は 1 回ずつ別のグループにして、取り消しも待ちの置き換えも起きないようにする
+concurrency:
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Electron を起動しないチェック。単体テストを足したら、このジョブで回す
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # mise.toml の Node を使う
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # キャッシュは CI だけで使う。配布物を作る release.yml には入れない
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
+
+      # dmg を作る appdmg とその依存は macOS 専用なので、Linux では OS の指定を無視して入れる（--force）
+      # 入れたうえで、Linux ではビルドできないネイティブモジュールのスクリプトは動かさない（--ignore-scripts）
+      # このジョブでは dmg も Electron も使わないので、どちらも動かなくてよい
+      - run: npm ci --force --ignore-scripts
+
+      - run: npm run typecheck
+
+      - run: npm run lint
+
+      - run: npm run build
+
+  # required check に指定する名前を 1 つにするための集約ジョブ
+  # needs のジョブがすべて成功したときだけ成功する。スキップや取り消しも失敗として扱う
+  ci-passed:
+    if: always()
+    needs: [check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+        run: |
+          echo "check: $CHECK_RESULT"
+          test "$CHECK_RESULT" = success

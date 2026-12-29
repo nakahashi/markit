@@ -1,0 +1,2 @@
+# 外からのバグ報告も受け付けられるよう、テンプレートを使わない空の Issue も許す
+blank_issues_enabled: true
