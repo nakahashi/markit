@@ -118,11 +118,17 @@ jobs:
               | {hasNextPage: .pageInfo.hasNextPage, threads: [.nodes[] | select(.isResolved | not)]}' \
             > /tmp/factory-fix/review-threads.json
 
-      # .claude/settings.json の ask にある git push は、承認する人がいない Actions では拒否になる
-      # このランナーの中でだけ ask から外し、変更がコミットに入らないように git に無視させる
-      - name: Allow git push in this runner
+      # .claude/settings.json をこのランナーの中でだけ書き換え、変更がコミットに入らないように git に無視させる
+      # 中身は factory-implement.yml と同じ。理由はそちらのコメントを参照
+      - name: Restrict permissions in this runner
         run: |
-          jq '.permissions.ask -= ["Bash(git push *)"]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
+          jq '.permissions.ask -= ["Bash(git push *)"]
+            | .permissions.deny += [
+                "Edit(.github/**)", "Write(.github/**)",
+                "Edit(.claude/**)", "Write(.claude/**)",
+                "Edit(package.json)", "Write(package.json)",
+                "Bash(git push *:*)"
+              ]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
           mv "$RUNNER_TEMP/settings.json" .claude/settings.json
           git update-index --skip-worktree .claude/settings.json
 
@@ -138,7 +144,8 @@ jobs:
             --max-turns 60
             --permission-mode acceptEdits
             --allowedTools
-            "Read,Edit,Write,Glob,Grep,TodoWrite,Read(//tmp/**),Edit(//tmp/**),Write(//tmp/**)"
+            "Read(./**),Edit(./**),Write(./**),Glob(./**),Grep(./**),TodoWrite"
+            "Read(//tmp/**),Edit(//tmp/**),Write(//tmp/**)"
             "Bash(npm ci --force --ignore-scripts),Bash(npm run typecheck),Bash(npm run lint),Bash(npm run lint:fix),Bash(npm run build)"
             "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
             "Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
