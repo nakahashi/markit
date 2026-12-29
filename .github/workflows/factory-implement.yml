@@ -59,3 +59,28 @@ jobs:
             "Bash(git push -u origin factory/issue-*),Bash(git push origin factory/issue-*)"
             "Bash(gh issue view *),Bash(gh issue comment *),Bash(gh issue edit *)"
             "Bash(gh pr list *),Bash(gh pr view *),Bash(gh pr create *),Bash(gh pr edit *)"
+
+      # Claude が PR も質問も作らずに終わったときに、緑で終わらせない
+      # 結果は「PR を作った」「質問して人に戻した（needs-human）」のどちらかで、どちらもなければ失敗にする
+      # Claude のステップが失敗したときは、そこでジョブが落ちるので、このステップは動かさない（always() にしない）
+      - name: Check result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          pr_url=$(gh pr list -R "$REPO" --head "factory/issue-$ISSUE_NUMBER" --state open --json url --jq '.[0].url // empty')
+          if [ -n "$pr_url" ]; then
+            echo "PR を作成しました: $pr_url"
+            exit 0
+          fi
+
+          # grep -q に直接つなぐと、pipefail の下で gh が SIGPIPE で落ちて判定を誤ることがあるので、先に変数に取る
+          labels=$(gh issue view "$ISSUE_NUMBER" -R "$REPO" --json labels --jq '.labels[].name')
+          if printf '%s\n' "$labels" | grep -qx 'needs-human'; then
+            echo "質問をコメントして人に戻しました（needs-human）: https://github.com/$REPO/issues/$ISSUE_NUMBER"
+            exit 0
+          fi
+
+          echo "::error::Issue #$ISSUE_NUMBER について、ブランチ factory/issue-$ISSUE_NUMBER の開いている PR も needs-human ラベルもありません。Claude が PR も質問も作らずに終わりました"
+          exit 1
