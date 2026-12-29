@@ -2104,6 +2104,25 @@ test('上限の既定値は 30 で、状態ファイルに保存されること'
   expect(status.maxPosts).toBe(30);
 });
 
+test('メニューの操作の左にアイコンがあること', async ({app, post}) => {
+  // アイコンが付いていない項目。名前を間違えたアイコンは空の画像になるので、それも含める
+  const withoutIcon = await app.evaluate(({Menu}) =>
+    Menu.getApplicationMenu()?.items.flatMap((menu) => menu.submenu?.items ?? [])
+      .filter(({type, icon}) => type !== 'separator' && (!icon || typeof icon === 'string' || icon.isEmpty()))
+      .map((item) => item.label));
+  expect(withoutIcon).toEqual([]);
+
+  await stubContextMenu(app);
+  await post.locator('#editor').click({button: 'right'});
+  await expect.poll(() => contextMenuLabels(app)).toContain('カット');
+  expect(await app.evaluate(() => {
+    const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
+    return menu?.items
+      .filter(({type, icon}) => type !== 'separator' && (!icon || typeof icon === 'string' || icon.isEmpty()))
+      .map((item) => item.label);
+  })).toEqual([]);
+});
+
 test('編集メニューに取り消しとやり直しがあること', async ({app}) => {
   await app.firstWindow();
   const roles = await app.evaluate(({Menu}) =>

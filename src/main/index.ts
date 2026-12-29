@@ -1,4 +1,4 @@
-import {app, BrowserWindow, dialog, ipcMain, Menu, session, shell, Tray, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents} from 'electron';
+import {app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, session, shell, Tray, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents} from 'electron';
 import {watch, type FSWatcher} from 'chokidar';
 import fs from 'fs';
 import path from 'path';
@@ -162,6 +162,9 @@ async function showAbout() {
   }
 }
 
+// メニューの項目の左に出すアイコン。macOS 標準のアイコン（SF Symbols）の名前で指定する。Windows にはないので付けない
+const menuIcon = (symbol: string) => process.platform === 'darwin' ? nativeImage.createMenuSymbol(symbol) : undefined;
+
 // 付箋フォルダにあるのに開いていないファイルがあるときだけ、その数をメニューに出す。
 // 表示待ちの付箋は押しても何もせず、開けないファイルは押すと名前と理由を見せる
 function unopenedMenuItems(): MenuItemConstructorOptions[] {
@@ -171,7 +174,7 @@ function unopenedMenuItems(): MenuItemConstructorOptions[] {
     items.push({ label: `表示待ちの付箋: ${waitingCount} 枚`, enabled: false });
   }
   if (unopenableCount > 0) {
-    items.push({ label: `開けないファイル: ${unopenableCount} 件...`, click: () => void postManager.showUnopenable() });
+    items.push({ label: `開けないファイル: ${unopenableCount} 件...`, icon: menuIcon('exclamationmark.triangle'), click: () => void postManager.showUnopenable() });
   }
   return items.length > 0 ? [...items, { type: 'separator' }] : [];
 }
@@ -188,10 +191,11 @@ function restoreMenu(): MenuItemConstructorOptions {
   }));
   return {
     label: 'アーカイブから戻す',
+    icon: menuIcon('tray.and.arrow.up'),
     submenu: [
       ...(items.length > 0 ? items : [{ label: 'アーカイブはありません', enabled: false }]),
       { type: 'separator' },
-      { label: 'アーカイブを開く', click: () => void postManager.openArchive() }
+      { label: 'アーカイブを開く', icon: menuIcon('archivebox'), click: () => void postManager.openArchive() }
     ]
   };
 }
@@ -244,20 +248,20 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
   const editItems: MenuItemConstructorOptions[] = [];
   if (isEditable) {
     editItems.push(
-      { label: 'カット', role: 'cut', enabled: editFlags.canCut },
-      { label: 'コピー', role: 'copy', enabled: editFlags.canCopy },
-      { label: 'ペースト', role: 'paste', enabled: editFlags.canPaste },
+      { label: 'カット', icon: menuIcon('scissors'), role: 'cut', enabled: editFlags.canCut },
+      { label: 'コピー', icon: menuIcon('doc.on.doc'), role: 'copy', enabled: editFlags.canCopy },
+      { label: 'ペースト', icon: menuIcon('doc.on.clipboard'), role: 'paste', enabled: editFlags.canPaste },
       { type: 'separator' }
     );
   } else if (selectionText) {
-    editItems.push({ label: 'コピー', role: 'copy' }, { type: 'separator' });
+    editItems.push({ label: 'コピー', icon: menuIcon('doc.on.doc'), role: 'copy' }, { type: 'separator' });
   }
 
   Menu.buildFromTemplate([
     ...editItems,
-    { label: 'アーカイブ', accelerator: macOnly(ARCHIVE_KEY), click: run((w) => postManager.archive(w)) },
+    { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: macOnly(ARCHIVE_KEY), click: run((w) => postManager.archive(w)) },
     { type: 'separator' },
-    { label: '完全に削除...', accelerator: macOnly(DELETE_KEY), click: run(deletePermanently) }
+    { label: '完全に削除...', icon: menuIcon('trash'), accelerator: macOnly(DELETE_KEY), click: run(deletePermanently) }
   ]).popup({window});
 }
 
@@ -326,24 +330,24 @@ function createMenu() {
       label: app.name,
       submenu: [
         ...unopenedMenuItems(),
-        { label: `${app.name} について`, click: () => void showAbout() },
+        { label: `${app.name} について`, icon: menuIcon('info.circle'), click: () => void showAbout() },
         { type: 'separator' },
-        { label: '設定...', accelerator: 'Cmd+,', click: () => settingsWindow.open() },
+        { label: '設定...', icon: menuIcon('gearshape'), accelerator: 'Cmd+,', click: () => settingsWindow.open() },
         { type: 'separator' },
-        { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
-        { label: 'アーカイブを開く', click: () => void postManager.openArchive() },
-        { label: '終了', accelerator: 'Cmd+Q', click: () => app.quit() }
+        { label: '付箋フォルダを開く', icon: menuIcon('folder'), click: () => void shell.openPath(postManager.folder) },
+        { label: 'アーカイブを開く', icon: menuIcon('archivebox'), click: () => void postManager.openArchive() },
+        { label: '終了', icon: menuIcon('power'), accelerator: 'Cmd+Q', click: () => app.quit() }
       ]
     },
     {
       label: 'ファイル',
       submenu: [
-        { label: '新しい付箋', accelerator: 'Cmd+N', click: () => addPost('md') },
-        { label: '新しいテキストの付箋', accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
+        { label: '新しい付箋', icon: menuIcon('square.and.pencil'), accelerator: 'Cmd+N', click: () => addPost('md') },
+        { label: '新しいテキストの付箋', icon: menuIcon('doc.badge.plus'), accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
         { type: 'separator' },
-        { label: 'アーカイブ', accelerator: ARCHIVE_KEY, click: closeOrArchive },
+        { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: ARCHIVE_KEY, click: closeOrArchive },
         { type: 'separator' },
-        { label: '完全に削除...', accelerator: DELETE_KEY, click: () => withFocusedPost(deletePermanently) },
+        { label: '完全に削除...', icon: menuIcon('trash'), accelerator: DELETE_KEY, click: () => withFocusedPost(deletePermanently) },
         { type: 'separator' },
         restoreMenu()
       ]
@@ -353,32 +357,38 @@ function createMenu() {
       submenu: [
         {
           label: "取り消す",
+          icon: menuIcon("arrow.uturn.backward"),
           accelerator: "CmdOrCtrl+Z",
           role: "undo"
         },
         {
           label: "やり直す",
+          icon: menuIcon("arrow.uturn.forward"),
           accelerator: "Shift+CmdOrCtrl+Z",
           role: "redo"
         },
         { type: "separator" },
         {
           label: "コピー",
+          icon: menuIcon("doc.on.doc"),
           accelerator: "CmdOrCtrl+C",
           role: "copy"
         },
         {
           label: "ペースト",
+          icon: menuIcon("doc.on.clipboard"),
           accelerator: "CmdOrCtrl+V",
           role: "paste"
         },
         {
           label: "カット",
+          icon: menuIcon("scissors"),
           accelerator: "CmdOrCtrl+X",
           role: "cut"
         },
         {
           label: "すべて選択",
+          icon: menuIcon("character.textbox"),
           accelerator: "CmdOrCtrl+A",
           role: "selectAll",
         }
@@ -393,14 +403,14 @@ function createMenu() {
 function createTrayMenu() {
   const menuTemplate: MenuItemConstructorOptions[] = [
     ...unopenedMenuItems(),
-    { label: '新しい付箋', click: () => addPost('md') },
-    { label: '新しいテキストの付箋', click: () => addPost('txt') },
+    { label: '新しい付箋', icon: menuIcon('square.and.pencil'), click: () => addPost('md') },
+    { label: '新しいテキストの付箋', icon: menuIcon('doc.badge.plus'), click: () => addPost('txt') },
     restoreMenu(),
-    { label: '設定...', click: () => settingsWindow.open() },
-    { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
-    { label: 'アーカイブを開く', click: () => void postManager.openArchive() },
-    { label: `${app.name} について`, click: () => void showAbout() },
-    { label: '終了', click: () => app.quit() }
+    { label: '設定...', icon: menuIcon('gearshape'), click: () => settingsWindow.open() },
+    { label: '付箋フォルダを開く', icon: menuIcon('folder'), click: () => void shell.openPath(postManager.folder) },
+    { label: 'アーカイブを開く', icon: menuIcon('archivebox'), click: () => void postManager.openArchive() },
+    { label: `${app.name} について`, icon: menuIcon('info.circle'), click: () => void showAbout() },
+    { label: '終了', icon: menuIcon('power'), click: () => app.quit() }
   ];
 
   tray?.setContextMenu(Menu.buildFromTemplate(menuTemplate));
