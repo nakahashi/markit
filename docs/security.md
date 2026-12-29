@@ -55,11 +55,11 @@ markit は、付箋フォルダに置かれたテキストファイルを自動�
 
 - 「完全に削除」は、ゴミ箱にもアーカイブにも残さずに消す。付箋に入れた画像も、ほかで使っていなければ消す。バックアップやクラウドの履歴には残ることを、確認ダイアログで伝える。
 - アプリから付箋の内容を外に送る機能はない。アプリが行う通信は、利用者が「更新を確認...」を選んだときの、新しい版の確認とダウンロード（GitHub）だけ。
-- 配布するアプリに入れるのは `out/` と `package.json` だけにし、手元の付箋（`posts/`）が入らないようにする（`npm run pac` の `--ignore`）。
+- 配布するアプリに入れるのは `out/` と `package.json`（Windows ではトレイのアイコンも）だけにし、手元の付箋（`posts/`）が入らないようにする（`npm run pac` と `npm run pac:win` の `--ignore`）。
 
 ### 配布
 
-- 配布するアプリでは、Electron の Fuses（ビルドした後に切り替える設定）で次のようにする（`npm run fuses`。`npm run pac` の中で、署名の前に実行する）。ほかのプログラムが markit を使って、markit の権限でコードを動かすのを防ぐため。
+- 配布するアプリでは、Electron の Fuses（ビルドした後に切り替える設定）で次のようにする（`npm run fuses`。`npm run pac` の中で、署名の前に実行する。Windows では `npm run pac:win` の中の `npm run fuses:win`）。ほかのプログラムが markit を使って、markit の権限でコードを動かすのを防ぐため。
   - `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`、`--inspect` を効かなくする。
   - `app.asar` だけからアプリを読み込み、書き換えられていたら起動しない。
 - 開発用の環境変数 `ELECTRON_RENDERER_URL` は、配布するアプリでは無視する（[dev-server.ts](../src/main/dev-server.ts)）。

@@ -3,7 +3,7 @@
 - 型チェック: `npm run typecheck` / lint: `npm run lint`（自動修正は `npm run lint:fix`）
 - 1 つのテストだけ: `npx electron-vite build && npx playwright test test/app.spec.ts -g "<テスト名>"`
   - E2E は `out/` のビルド結果を起動するので、先にビルドが必要
-- 配布用 dmg の作成: `npm run dist`（`lib/` に出力）。リリースの流れは `docs/release.md`
+- 配布用 dmg の作成: `npm run dist`（`lib/` に出力）。Windows 用の zip は `npm run dist:win`。リリースの流れは `docs/release.md`
 
 # E2E テストの選び方
 作業の途中では、変更したファイルに関係するテストだけを `-g` で選んで実行してよい。コミットの前には 1 回、`npm test` で全件を通す。

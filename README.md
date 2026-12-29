@@ -70,8 +70,9 @@ macOS 13（Ventura）以降が必要です。Intel Mac 版と Windows 版は配�
 そのほかのコマンドです。
 
 ```sh
-npm test        # 型チェック・lint・ビルド・E2E テスト
-npm run dist    # 配布用の dmg を lib/ に作る（macOS のみ）
+npm test          # 型チェック・lint・ビルド・E2E テスト
+npm run dist      # 配布用の dmg を lib/ に作る（macOS のみ）
+npm run dist:win  # Windows 用の zip を lib/ に作る
 ```
 
 コミットメッセージは [.gitmessage.txt](.gitmessage.txt) の書式で書きます。`npm install` のときに、git のテンプレートとして設定されます。
