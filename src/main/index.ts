@@ -19,6 +19,7 @@ if (isDev) {
 
 const STATUS_FILE = path.join(app.getPath('userData'), './status.json');
 const DEFAULT_MAX_POSTS = 30;
+const WEBSITE_URL = 'https://nakahashi.github.io/markit/';
 
 // 配布版では、ほかのプログラムがデバッグ機能で画面を操作し、付箋を読み書きできないようにする。
 // Electron がポートを開くのは ready の直前なので、ここで外せば間に合う。Fuses には止める設定がない
@@ -144,6 +145,21 @@ function showFullMessage(result: string) {
     message: `表示できる付箋は ${postManager.maxPosts} 枚までです。`,
     detail: `使い終わった付箋をアーカイブすると、${result}。`
   });
+}
+
+// 「markit について」。バージョンを見せ、ボタンで紹介ページを開けるようにする
+async function showAbout() {
+  const {response} = await dialog.showMessageBox({
+    type: 'info',
+    message: app.name,
+    detail: `バージョン ${app.getVersion()}\n${WEBSITE_URL}`,
+    buttons: ['OK', 'Web サイトを開く'],
+    defaultId: 0,
+    cancelId: 0
+  });
+  if (response === 1) {
+    await shell.openExternal(WEBSITE_URL);
+  }
 }
 
 // 付箋フォルダにあるのに開いていないファイルがあるときだけ、その数をメニューに出す。
@@ -310,6 +326,8 @@ function createMenu() {
       label: app.name,
       submenu: [
         ...unopenedMenuItems(),
+        { label: `${app.name} について`, click: () => void showAbout() },
+        { type: 'separator' },
         { label: '設定...', accelerator: 'Cmd+,', click: () => settingsWindow.open() },
         { type: 'separator' },
         { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
@@ -381,6 +399,7 @@ function createTrayMenu() {
     { label: '設定...', click: () => settingsWindow.open() },
     { label: '付箋フォルダを開く', click: () => void shell.openPath(postManager.folder) },
     { label: 'アーカイブを開く', click: () => void postManager.openArchive() },
+    { label: `${app.name} について`, click: () => void showAbout() },
     { label: '終了', click: () => app.quit() }
   ];
 
