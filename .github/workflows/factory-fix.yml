@@ -1,0 +1,179 @@
+# PR に @claude とコメントすると、Claude が指摘を直して同じブランチへ push する（ファクトリーの修正タスク）
+# 手順は .claude/skills/fix-pr/SKILL.md。PR のマージと Issue を閉じるのは人がやる
+# Ubuntu で動くので、回せるのは typecheck・lint・build まで。E2E は PR を手元で確かめるときに回す
+name: factory-fix
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  fix:
+    # 公開リポジトリなので、リポジトリのオーナー本人が PR に @claude とコメントしたときだけ動かす
+    # issue_comment は Issue へのコメントでも起きるので、PR へのものだけに絞る
+    if: >-
+      github.event.sender.login == github.repository_owner
+      && contains(github.event.comment.body, '@claude')
+      && (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Claude GitHub App のトークンを OIDC で受け取るために id-token: write が要る
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    # 同じ PR の二重実行を防ぐ。実行中のものは取り消さず、終わるまで待たせる
+    # ジョブに置くのは、条件に合わないコメントでスキップされる実行を同じグループに入れないため
+    concurrency:
+      group: factory-fix-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      # checkout より前に PR を確かめる。フォークからの PR と、ファクトリーのブランチでない PR はここで止める
+      # 実行前の head SHA と開始時刻は、最後の結果確認で使う
+      - name: Resolve PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          state=$(printf '%s' "$pr" | jq -r '.state')
+          head_repo=$(printf '%s' "$pr" | jq -r '.head.repo.full_name // empty')
+          head_ref=$(printf '%s' "$pr" | jq -r '.head.ref')
+          head_sha=$(printf '%s' "$pr" | jq -r '.head.sha')
+
+          if [ "$state" != "open" ]; then
+            echo "::error::PR #$PR_NUMBER は開いていません（$state）"
+            exit 1
+          fi
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "::error::PR #$PR_NUMBER の head が別のリポジトリ（${head_repo:-不明}）にあります。フォークからの PR では動かしません"
+            exit 1
+          fi
+          # push を許しているのは factory/issue-* だけなので、それ以外のブランチでは Claude を起動しない
+          if ! [[ "$head_ref" =~ ^factory/issue-[0-9]+$ ]]; then
+            echo "::error::PR #$PR_NUMBER のブランチ $head_ref は factory/issue-<番号> ではありません。修正タスクはファクトリーが作った PR だけで動かします"
+            exit 1
+          fi
+
+          {
+            echo "number=$PR_NUMBER"
+            echo "head_ref=$head_ref"
+            echo "head_sha=$head_sha"
+            echo "started_at=$started_at"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_ref }}
+          persist-credentials: false
+
+      # mise.toml の Node を使う
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # 起動したコメントと未解決のレビュースレッドを、Claude が読めるファイルに置く
+      # Claude に gh api を許すと書き込みもできてしまうので、読み取りはここで済ませる
+      - name: Fetch comments
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NAME: ${{ github.event.repository.name }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          COMMENT: ${{ toJSON(github.event.comment) }}
+        run: |
+          mkdir -p /tmp/factory-fix
+          printf '%s\n' "$COMMENT" > /tmp/factory-fix/comment.json
+          # 件数が上限を超えたら hasNextPage が true になる。スキルはそれを見て、取りこぼしがあると分かる
+          # クエリの $owner などは GraphQL の変数で、シェルで展開しないので一重引用符で囲む
+          # shellcheck disable=SC2016
+          gh api graphql \
+            -F owner="$OWNER" -F name="$NAME" -F number="$PR_NUMBER" \
+            -f query='
+              query($owner: String!, $name: String!, $number: Int!) {
+                repository(owner: $owner, name: $name) {
+                  pullRequest(number: $number) {
+                    reviewThreads(first: 100) {
+                      pageInfo { hasNextPage }
+                      nodes {
+                        isResolved
+                        isOutdated
+                        path
+                        line
+                        comments(first: 50) {
+                          nodes { author { login } body url createdAt diffHunk }
+                        }
+                      }
+                    }
+                  }
+                }
+              }' \
+            --jq '.data.repository.pullRequest.reviewThreads
+              | {hasNextPage: .pageInfo.hasNextPage, threads: [.nodes[] | select(.isResolved | not)]}' \
+            > /tmp/factory-fix/review-threads.json
+
+      # .claude/settings.json の ask にある git push は、承認する人がいない Actions では拒否になる
+      # このランナーの中でだけ ask から外し、変更がコミットに入らないように git に無視させる
+      - name: Allow git push in this runner
+        run: |
+          jq '.permissions.ask -= ["Bash(git push *)"]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
+          mv "$RUNNER_TEMP/settings.json" .claude/settings.json
+          git update-index --skip-worktree .claude/settings.json
+
+      # 許可リストは factory-implement.yml に揃える。違いは次のとおり
+      # - ブランチは checkout 済みなので git switch -c は許さない。push も既存のブランチへだけ（-u なし）
+      # - PR へのコメントのために gh pr comment、差分を見るために gh pr diff を足す。gh pr create は許さない
+      # gh pr merge や gh pr close、gh issue close は許さない
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: /fix-pr ${{ steps.pr.outputs.number }} ${{ github.event.comment.html_url }}
+          claude_args: >-
+            --max-turns 60
+            --permission-mode acceptEdits
+            --allowedTools
+            "Read,Edit,Write,Glob,Grep,TodoWrite,Read(//tmp/**),Edit(//tmp/**),Write(//tmp/**)"
+            "Bash(npm ci --force --ignore-scripts),Bash(npm run typecheck),Bash(npm run lint),Bash(npm run lint:fix),Bash(npm run build)"
+            "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
+            "Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
+            "Bash(git push origin factory/issue-*)"
+            "Bash(gh issue view *)"
+            "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr comment *),Bash(gh pr edit *)"
+
+      # Claude が push も質問もせずに終わったときに、緑で終わらせない
+      # 結果は「head が進んだ（push した）」「質問して人に戻した（needs-human）」のどちらかで、どちらもなければ失敗にする
+      # needs-human は実行前から付いていることがあるので、この実行の間に付けられたかをイベントで確かめる
+      # Claude のステップが失敗したときは、そこでジョブが落ちるので、このステップは動かさない（always() にしない）
+      - name: Check result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          BEFORE_SHA: ${{ steps.pr.outputs.head_sha }}
+          STARTED_AT: ${{ steps.pr.outputs.started_at }}
+        run: |
+          after_sha=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.head.sha')
+          if [ "$after_sha" != "$BEFORE_SHA" ]; then
+            echo "修正を push しました: ${BEFORE_SHA:0:7} → ${after_sha:0:7} https://github.com/$REPO/pull/$PR_NUMBER"
+            exit 0
+          fi
+
+          # grep -q に直接つなぐと、pipefail の下で gh が SIGPIPE で落ちて判定を誤ることがあるので、先に変数に取る
+          # 変数から grep に渡すときもパイプにはせず、ヒアストリングで渡す
+          labels=$(gh pr view "$PR_NUMBER" -R "$REPO" --json labels --jq '.labels[].name')
+          labeled=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/events" \
+            | jq -s --arg since "$STARTED_AT" \
+              '[add[] | select(.event == "labeled" and .label.name == "needs-human" and .created_at >= $since)] | length')
+          if grep -qx 'needs-human' <<< "$labels" && [ "$labeled" -gt 0 ]; then
+            echo "質問をコメントして人に戻しました（needs-human）: https://github.com/$REPO/pull/$PR_NUMBER"
+            exit 0
+          fi
+
+          echo "::error::PR #$PR_NUMBER の head は実行前（${BEFORE_SHA:0:7}）から変わっておらず、この実行の間に needs-human ラベルも付いていません。Claude が push も質問もせずに終わりました"
+          exit 1
