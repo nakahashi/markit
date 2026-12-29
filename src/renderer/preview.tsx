@@ -1,5 +1,5 @@
 import React, {memo, useCallback, useEffect, useState, type MouseEvent, type MouseEventHandler, type ReactNode} from 'react';
-import Markdown, {type Components} from 'react-markdown';
+import Markdown, {defaultUrlTransform, type Components} from 'react-markdown';
 import {POST_IMAGE_SCHEME} from '../shared/types';
 import {REHYPE_PLUGINS, REMARK_PLUGINS} from './markdown-plugins';
 
@@ -11,10 +11,16 @@ const CHECK_TIMEOUT_MS = 5000;
 // 行き先の案内に出す、URL のホストより後ろの文字数
 const MAX_URL_PATH_LENGTH = 100;
 
+// C:\ などで始まる Windows の絶対パス。\ は変換の途中で %5C になる
+const WINDOWS_PATH = /^[a-z]:(?:[\\/]|%5C)/i;
+
+// react-markdown は知らないスキームの URL を消すので、画像の C: をスキームと間違えて消さないようにする
+const urlTransform = (url: string, key: string) => key === 'src' && WINDOWS_PATH.test(url) ? url : defaultUrlTransform(url);
+
 // 付箋フォルダの画像は、メインプロセスが中身を返す専用の URL で読み込む。
 // http: などの URL はそのままにする（CSP で止まるので読み込まない）
 function imageUrl(src: string | undefined): string | undefined {
-  return !src || /^[a-z][a-z\d+.-]*:/i.test(src) ? src : `${POST_IMAGE_SCHEME}://image/?src=${encodeURIComponent(src)}`;
+  return !src || (/^[a-z][a-z\d+.-]*:/i.test(src) && !WINDOWS_PATH.test(src)) ? src : `${POST_IMAGE_SCHEME}://image/?src=${encodeURIComponent(src)}`;
 }
 
 // チェックボックスを押せるようにし、リスト項目には元の Markdown のどこから始まるかを持たせる
@@ -66,7 +72,7 @@ class ErrorBoundary extends React.Component<{content: string; children: ReactNod
 // 内容が同じあいだは変換し直さない
 const MarkdownView = memo(function MarkdownView({content}: {content: string}) {
   return (
-    <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS}>{content}</Markdown>
+    <Markdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={MARKDOWN_COMPONENTS} urlTransform={urlTransform}>{content}</Markdown>
   );
 });
 

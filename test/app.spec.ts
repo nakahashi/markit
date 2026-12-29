@@ -7,6 +7,11 @@ import type {ElectronApplication, Page, TestInfo} from '@playwright/test';
 import {test, expect} from './fixtures';
 import type {AppStatus} from '../src/shared/types';
 
+const isMac = process.platform === 'darwin';
+// 入力欄の先頭・末尾・行末へカーソルを動かすキー
+const [TEXT_START, TEXT_END, LINE_END] = isMac
+  ? ['Meta+ArrowUp', 'Meta+ArrowDown', 'Meta+ArrowRight'] : ['Control+Home', 'Control+End', 'End'];
+
 const windowCount = (app: ElectronApplication) =>
   app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length);
 
@@ -488,7 +493,7 @@ async function editList(post: Page, content: string) {
   await post.locator('.preview li').first().click();
   const editor = post.locator('#editor');
   await editor.fill(content);
-  await editor.press('Meta+ArrowDown');
+  await editor.press(TEXT_END);
   return editor;
 }
 
@@ -529,7 +534,7 @@ test.describe('Markdown の入力欄のリスト', () => {
     await editor.press('Backspace');
     await editor.press('Enter');
     await expect(editor).toHaveValue('- a\n- ');
-    await editor.press('Meta+z');
+    await editor.press('ControlOrMeta+z');
     await expect(editor).toHaveValue('- a');
   });
 });
@@ -544,7 +549,7 @@ test.describe('Markdown の入力欄のコードブロック', () => {
     await expect(editor).toHaveValue('- a\n\n```js\nx\n```');
 
     await editor.fill('  ~~~~');
-    await editor.press('Meta+ArrowDown');
+    await editor.press(TEXT_END);
     await editor.press('Enter');
     await expect(editor).toHaveValue('  ~~~~\n\n  ~~~~');
   });
@@ -555,8 +560,8 @@ test.describe('Markdown の入力欄のコードブロック', () => {
     await expect(editor).toHaveValue('```\ncode\n```\n');
 
     await editor.fill('```\n```');
-    await editor.press('Meta+ArrowUp');
-    await editor.press('Meta+ArrowRight');
+    await editor.press(TEXT_START);
+    await editor.press(LINE_END);
     await editor.press('Enter');
     await expect(editor).toHaveValue('```\n\n```');
   });
@@ -984,6 +989,7 @@ test.describe('付箋に入れる画像', () => {
     });
 
     test('読めないファイルがあるときは、使われているかもしれない画像を残すこと', async ({app, post: _post, postsDir}) => {
+      test.skip(process.platform === 'win32', 'chmod でファイルを読めなくできないため');
       await expect.poll(async () => (await shownContents(app)).length).toBe(3);
       putImages(postsDir);
       fs.chmodSync(path.join(postsDir, 'archive', '2026-12-28_103000_old.md'), 0);
@@ -1161,7 +1167,7 @@ test('ファイルを外から空にすると画面も空になり、フォー�
 
 test('ヘッダーのボタンにマウスを乗せると、名前とショートカットの案内が付箋に収まって出ること', async ({post}) => {
   for (const [icon, label, shortcut] of [
-    ['.fa-plus', '新しい付箋', '⌘N'], ['.fa-archive', 'アーカイブ', '⌘W']
+    ['.fa-plus', '新しい付箋', isMac ? '⌘N' : 'Ctrl+N'], ['.fa-archive', 'アーカイブ', isMac ? '⌘W' : 'Ctrl+W']
   ]) {
     const hint = post.locator(`${icon} .button-hint`);
     await expect(hint).toBeHidden();
@@ -1191,7 +1197,7 @@ test('+ボタンで新しい付箋が追加されること', async ({app, post, 
 test.describe('完全に削除', () => {
   for (const [button, response, removed] of [['削除', 0, true], ['キャンセル', 1, false]] as const) {
     test(`メニューの「完全に削除」は Shift+Cmd+D で、確認で「${button}」を選ぶと${removed ? 'アーカイブに残さずに消す' : '何もしない'}こと`, async ({app, post: _post, postsDir}) => {
-      expect(await menuAccelerator(app, '完全に削除...')).toBe('Shift+Cmd+D');
+      expect(await menuAccelerator(app, '完全に削除...')).toBe('Shift+CmdOrCtrl+D');
       await app.evaluate(({dialog}, answer) => {
         const messages: string[] = [];
         Reflect.set(globalThis, 'messages', messages);
@@ -1293,7 +1299,7 @@ test.describe('アーカイブ', () => {
   });
 
   test('メニューの「アーカイブ」は Cmd+W で、未保存の編集も残すこと', async ({app, post: _post, postsDir}) => {
-    expect(await menuAccelerator(app, 'アーカイブ')).toBe('Cmd+W');
+    expect(await menuAccelerator(app, 'アーカイブ')).toBe('CmdOrCtrl+W');
     await expect.poll(() => windowCount(app)).toBe(2);
     const target = await findPost(app, 'hello');
     await target.locator('#editor').fill('edited');
@@ -1532,7 +1538,7 @@ test.describe('右クリックメニュー', () => {
     expect(await app.evaluate((_electron, labels) => {
       const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
       return labels.map((label) => menu?.items.find((item) => item.label === label)?.accelerator);
-    }, postLabels)).toEqual(['Cmd+W', 'Shift+Cmd+D']);
+    }, postLabels)).toEqual(['CmdOrCtrl+W', 'Shift+CmdOrCtrl+D']);
 
     await clickContextMenu(app, 'アーカイブ');
     await expect.poll(() => windowCount(app)).toBe(1);
@@ -1812,7 +1818,7 @@ test.describe('更新を確認', () => {
       return {during, shown, urls, after: labels().find(({label}) => label.startsWith('更新を'))};
     }, {version, button});
 
-  test.skip(process.platform !== 'darwin', 'macOS のメニューだけにあるため');
+  test.skip(!isMac, 'macOS のメニューだけにあるため');
 
   test('最新なら「更新」を出さずに知らせ、確認のあいだは項目を押せなくすること', async ({app, post: _post, appDir}) => {
     const {version} = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')) as {version: string};
@@ -1859,7 +1865,7 @@ test.describe('更新を確認', () => {
 
 test.describe('設定', () => {
   test('アプリのメニューの「設定...」は Cmd+, で、付箋フォルダと削除の確認の設定を表示すること', async ({app, post: _post, postsDir}) => {
-    expect(await appMenuItem(app, '設定...')).toEqual({accelerator: 'Cmd+,'});
+    expect(await appMenuItem(app, '設定...')).toEqual({accelerator: 'CmdOrCtrl+,'});
     // 付箋フォルダの指定は設定の画面へ移したので、メニューにはない
     expect(await appMenuItem(app, '付箋フォルダ指定...')).toBeNull();
 
@@ -2127,7 +2133,7 @@ test.describe('新しい付箋のファイル名', () => {
 
   test('メニューの「新しい付箋」は Cmd+N で、Markdown のファイルを作ること', async ({app, post: _post, postsDir}) => {
     await expect.poll(() => windowCount(app)).toBe(3);
-    expect(await menuAccelerator(app, '新しい付箋')).toBe('Cmd+N');
+    expect(await menuAccelerator(app, '新しい付箋')).toBe('CmdOrCtrl+N');
     await clickMenu(app, '新しい付箋');
 
     await expect.poll(() => windowCount(app)).toBe(4);
@@ -2136,7 +2142,7 @@ test.describe('新しい付箋のファイル名', () => {
 
   test('メニューの「新しいテキストの付箋」は Shift+Cmd+N で、空いている最小の番号の .txt を作ること', async ({app, post: _post, postsDir}) => {
     await expect.poll(() => windowCount(app)).toBe(3);
-    expect(await menuAccelerator(app, '新しいテキストの付箋')).toBe('Shift+Cmd+N');
+    expect(await menuAccelerator(app, '新しいテキストの付箋')).toBe('Shift+CmdOrCtrl+N');
     const newWindow = app.waitForEvent('window');
     await clickMenu(app, '新しいテキストの付箋');
     const added = await newWindow;
@@ -2184,6 +2190,7 @@ test('上限の既定値は 30 で、状態ファイルに保存されること'
 });
 
 test('メニューの操作の左にアイコンがあること', async ({app, post}) => {
+  test.skip(!isMac, 'アイコンは macOS だけで付けるため');
   // アイコンが付いていない項目。名前を間違えたアイコンは空の画像になるので、それも含める
   const withoutIcon = await app.evaluate(({Menu}) =>
     Menu.getApplicationMenu()?.items.flatMap((menu) => menu.submenu?.items ?? [])

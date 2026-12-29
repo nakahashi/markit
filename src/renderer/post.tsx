@@ -327,7 +327,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     return (
       <div className="post fix-height">
         <div className="header fix-width">
-          <HeaderButton icon="fa-plus" label="新しい付箋" shortcut="⌘N" onClick={this.handlePlus}/>
+          <HeaderButton icon="fa-plus" label="新しい付箋" shortcutKey="N" onClick={this.handlePlus}/>
           <span className="file-label">
             {/* markit 付箋はファイル名を出さず、マークだけを出す */}
             {this.state.markdown && <MarkdownIcon/>}
@@ -336,7 +336,7 @@ class Post extends React.Component<PostProps, PostViewState> {
               {fileName}
             </span>
           </span>
-          <HeaderButton icon="fa-archive" label="アーカイブ" shortcut="⌘W" onClick={this.handleArchive}/>
+          <HeaderButton icon="fa-archive" label="アーカイブ" shortcutKey="W" onClick={this.handleArchive}/>
         </div>
         <div className="body fix-height" onDragStart={this.handleDragStart} onDragEnd={this.handleDragEnd}
           onDragOver={this.handleDragOver} onDrop={this.handleDrop}>
@@ -362,17 +362,17 @@ class Post extends React.Component<PostProps, PostViewState> {
 interface HeaderButtonProps {
   icon: string;
   label: string;
-  shortcut: string;
+  shortcutKey: string;
   onClick: () => void;
 }
 
-// ヘッダーのボタン。マウスを乗せると、名前とショートカット（macOS だけ）を案内する
-function HeaderButton({icon, label, shortcut, onClick}: HeaderButtonProps) {
+// ヘッダーのボタン。マウスを乗せると、名前とショートカットを案内する
+function HeaderButton({icon, label, shortcutKey, onClick}: HeaderButtonProps) {
   return (
     <span className={`fa ${icon} header-button dragholl`} onClick={onClick}>
       <span className="button-hint">
         {label}
-        {markit.isMac && <span className="shortcut">{shortcut}</span>}
+        <span className="shortcut">{markit.isMac ? '⌘' : 'Ctrl+'}{shortcutKey}</span>
       </span>
     </span>
   );
