@@ -76,8 +76,9 @@ jobs:
           fi
 
           # grep -q に直接つなぐと、pipefail の下で gh が SIGPIPE で落ちて判定を誤ることがあるので、先に変数に取る
+          # 変数から grep に渡すときもパイプにはせず、ヒアストリングで渡す
           labels=$(gh issue view "$ISSUE_NUMBER" -R "$REPO" --json labels --jq '.labels[].name')
-          if printf '%s\n' "$labels" | grep -qx 'needs-human'; then
+          if grep -qx 'needs-human' <<< "$labels"; then
             echo "質問をコメントして人に戻しました（needs-human）: https://github.com/$REPO/issues/$ISSUE_NUMBER"
             exit 0
           fi
