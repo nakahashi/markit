@@ -1,4 +1,4 @@
-# PR に @claude とコメントすると、Claude が指摘を直して同じブランチへ push する（ファクトリーの修正タスク）
+# PR に /fix で始まるコメントを書くと、Claude が指摘を直して同じブランチへ push する（ファクトリーの修正タスク）
 # 手順は .claude/skills/fix-pr/SKILL.md。PR のマージと Issue を閉じるのは人がやる
 # Ubuntu で動くので、回せるのは typecheck・lint・build まで。E2E は PR を手元で確かめるときに回す
 name: factory-fix
@@ -13,11 +13,11 @@ permissions: {}
 
 jobs:
   fix:
-    # 公開リポジトリなので、リポジトリのオーナー本人が PR に @claude とコメントしたときだけ動かす
+    # 公開リポジトリなので、リポジトリのオーナー本人が PR に /fix と書いたときだけ動かす
     # issue_comment は Issue へのコメントでも起きるので、PR へのものだけに絞る
     if: >-
       github.event.sender.login == github.repository_owner
-      && contains(github.event.comment.body, '@claude')
+      && startsWith(github.event.comment.body, '/fix')
       && (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -33,6 +33,13 @@ jobs:
       group: factory-fix-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
     steps:
+      # 受け付けたことが分かるように、起動したコメントに 👀 を付ける。付けられなくても本題は続ける
+      - name: React to comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REACTIONS_URL: ${{ github.event.comment.reactions.url }}
+        run: gh api -X POST "$REACTIONS_URL" -f content=eyes --silent || echo "::warning::👀 を付けられませんでした"
+
       # checkout より前に PR を確かめる。フォークからの PR と、ファクトリーのブランチでない PR はここで止める
       # 実行前の head SHA と開始時刻は、最後の結果確認で使う
       - name: Resolve PR
@@ -118,29 +125,37 @@ jobs:
               | {hasNextPage: .pageInfo.hasNextPage, threads: [.nodes[] | select(.isResolved | not)]}' \
             > /tmp/factory-fix/review-threads.json
 
-      # .claude/settings.json をこのランナーの中でだけ書き換え、変更がコミットに入らないように git に無視させる
-      # 中身は factory-implement.yml と同じ。理由はそちらのコメントを参照
-      - name: Restrict permissions in this runner
+      # 権限の設定を作業ツリーの外に作り、下のアクションの settings で渡す。中身は factory-implement.yml と同じ
+      # factory-implement.yml のように .claude/settings.json を書き換えないのは、PR のイベントではアクションが .claude/ を
+      # main のものに戻すため。書き換えが消え、ask に戻った git push が拒否される
+      - name: Create settings for this runner
         run: |
           jq '.permissions.ask -= ["Bash(git push *)"]
             | .permissions.deny += [
                 "Edit(.github/**)", "Write(.github/**)",
                 "Edit(.claude/**)", "Write(.claude/**)",
                 "Edit(package.json)", "Write(package.json)"
-              ]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
-          mv "$RUNNER_TEMP/settings.json" .claude/settings.json
-          git update-index --skip-worktree .claude/settings.json
+              ]' .claude/settings.json > "$RUNNER_TEMP/factory-settings.json"
 
       # 許可リストは factory-implement.yml に揃える。違いは次のとおり
       # - ブランチは checkout 済みなので git switch -c は許さない。push もこの PR のブランチへだけ（-u なし。完全一致。
       #   ブランチ名は Resolve PR で factory/issue-<番号> と確かめてある）
       # - PR へのコメントのために gh pr comment、差分を見るために gh pr diff を足す。gh pr create は許さない
       # gh pr merge や gh pr close、gh issue close は許さない
+      # --setting-sources user で、リポジトリの .claude/settings.json（ask に git push がある）を読ませず、settings で渡したものだけを効かせる
+      #   こうするとリポジトリのスキルと CLAUDE.md も自動では読まれないので、/fix-pr とは書かず、ファイルを読むように頼む
+      # restrict_untrusted_prs は、PR を作ったのが bot だと npm をすべて拒否する。ファクトリーの PR は claude[bot] が作るので切る
+      #   フォークからの PR とファクトリー以外のブランチは Resolve PR で止めてあり、外の人のコードは動かない
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          prompt: /fix-pr ${{ steps.pr.outputs.number }} ${{ github.event.comment.html_url }}
+          settings: ${{ runner.temp }}/factory-settings.json
+          restrict_untrusted_prs: "false"
+          prompt: |
+            CLAUDE.md と .claude/skills/fix-pr/SKILL.md を読み、SKILL.md の手順のとおりに進めてください。
+            SKILL.md の $ARGUMENTS は次のとおりです: ${{ steps.pr.outputs.number }} ${{ github.event.comment.html_url }}
           claude_args: >-
+            --setting-sources user
             --max-turns 60
             --permission-mode acceptEdits
             --allowedTools
@@ -184,3 +199,35 @@ jobs:
 
           echo "::error::PR #$PR_NUMBER の head は実行前（${BEFORE_SHA:0:7}）から変わっておらず、この実行の間に needs-human ラベルも付いていません。Claude が push も質問もせずに終わりました"
           exit 1
+
+  # 失敗・時間切れ・中断のどれでも、 PR にコメントして知らせる
+  # 別のジョブにするのは、時間切れや中断では元のジョブの続きのステップが動かないことがあるため
+  # 条件に合わないコメントで元のジョブがスキップされたときは動かない
+  notify-failure:
+    needs: fix
+    if: always() && (needs.fix.result == 'failure' || needs.fix.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Comment failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          RESULT: ${{ needs.fix.result }}
+          COMMENT_URL: ${{ github.event.comment.html_url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$RESULT" in
+            cancelled) reason='中断されたか、時間切れになりました' ;;
+            *) reason='失敗しました' ;;
+          esac
+          # バッククォートは Markdown のもので、シェルで展開しない
+          # shellcheck disable=SC2016
+          printf '@%s PR の修正が%s（[実行ログ](%s)、[起動したコメント](%s)）。\n\nもう一度動かすには、この PR に `/fix` と直してほしいことを書いてください。\n' \
+            "$OWNER" "$reason" "$RUN_URL" "$COMMENT_URL" > "$RUNNER_TEMP/failure.md"
+          gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/failure.md" --jq '.html_url'
