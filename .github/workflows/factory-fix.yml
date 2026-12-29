@@ -126,15 +126,14 @@ jobs:
             | .permissions.deny += [
                 "Edit(.github/**)", "Write(.github/**)",
                 "Edit(.claude/**)", "Write(.claude/**)",
-                "Edit(package.json)", "Write(package.json)",
-                "Bash(git push *:*)",
-                "Bash(git push origin * *)", "Bash(git push -u origin * *)", "Bash(git push *\t*)"
+                "Edit(package.json)", "Write(package.json)"
               ]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
           mv "$RUNNER_TEMP/settings.json" .claude/settings.json
           git update-index --skip-worktree .claude/settings.json
 
       # 許可リストは factory-implement.yml に揃える。違いは次のとおり
-      # - ブランチは checkout 済みなので git switch -c は許さない。push も既存のブランチへだけ（-u なし）
+      # - ブランチは checkout 済みなので git switch -c は許さない。push もこの PR のブランチへだけ（-u なし。完全一致。
+      #   ブランチ名は Resolve PR で factory/issue-<番号> と確かめてある）
       # - PR へのコメントのために gh pr comment、差分を見るために gh pr diff を足す。gh pr create は許さない
       # gh pr merge や gh pr close、gh issue close は許さない
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -150,7 +149,7 @@ jobs:
             "Bash(npm ci --force --ignore-scripts),Bash(npm run typecheck),Bash(npm run lint),Bash(npm run lint:fix),Bash(npm run build)"
             "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
             "Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
-            "Bash(git push origin factory/issue-*)"
+            "Bash(git push origin ${{ steps.pr.outputs.head_ref }})"
             "Bash(gh issue view *)"
             "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr comment *),Bash(gh pr edit *)"
 

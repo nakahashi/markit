@@ -39,23 +39,22 @@ jobs:
       # - Issue の文章は誰でも書けるので、指示が紛れ込んでも抜け道にならないように deny を足す
       #   .github/ と .claude/ はワークフローやスキル自体の書き換えを、package.json は scripts を書き換えて
       #   npm run から許可リストの外のコマンドを動かすことを防ぐ
-      #   git push *:* は factory/issue-1:main のような refspec で push 先をすり替えることを防ぐ
-      #   git push origin * * などは factory/issue-1 main のように push 先を並べることを防ぐ（タブ区切りも止める）
+      # git push の deny は足さない。末尾の :* は「以降は何でも」の意味になり、git push *:* と書くとすべての push が止まる
+      #   push 先は、下の許可リストをワイルドカードのない完全一致にして絞る
       - name: Restrict permissions in this runner
         run: |
           jq '.permissions.ask -= ["Bash(git push *)"]
             | .permissions.deny += [
                 "Edit(.github/**)", "Write(.github/**)",
                 "Edit(.claude/**)", "Write(.claude/**)",
-                "Edit(package.json)", "Write(package.json)",
-                "Bash(git push *:*)",
-                "Bash(git push origin * *)", "Bash(git push -u origin * *)", "Bash(git push *\t*)"
+                "Edit(package.json)", "Write(package.json)"
               ]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
           mv "$RUNNER_TEMP/settings.json" .claude/settings.json
           git update-index --skip-worktree .claude/settings.json
 
       # 許可リストを厳密に効かせるため acceptEdits にする（既定の auto では、リストにないコマンドも安全レビューを通れば動く）
       # ファイルの読み書きは作業ツリー（./ は作業ディレクトリからの相対）と /tmp（// は絶対パス）だけにする
+      # git push は、この Issue のブランチへの push だけを完全一致で許す。refspec（:main）や push 先の並べ書きは一致しない
       # gh は Issue と PR の読み書きに必要なものだけを許す。gh pr merge や gh issue close は許さない
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -70,7 +69,7 @@ jobs:
             "Bash(npm ci --force --ignore-scripts),Bash(npm run typecheck),Bash(npm run lint),Bash(npm run lint:fix),Bash(npm run build)"
             "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
             "Bash(git switch -c factory/issue-*),Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
-            "Bash(git push -u origin factory/issue-*),Bash(git push origin factory/issue-*)"
+            "Bash(git push -u origin factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }})"
             "Bash(gh issue view *),Bash(gh issue comment *),Bash(gh issue edit *)"
             "Bash(gh pr list *),Bash(gh pr view *),Bash(gh pr create *),Bash(gh pr edit *)"
 
