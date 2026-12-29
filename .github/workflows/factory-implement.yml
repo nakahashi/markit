@@ -40,6 +40,7 @@ jobs:
       #   .github/ と .claude/ はワークフローやスキル自体の書き換えを、package.json は scripts を書き換えて
       #   npm run から許可リストの外のコマンドを動かすことを防ぐ
       #   git push *:* は factory/issue-1:main のような refspec で push 先をすり替えることを防ぐ
+      #   git push origin * * などは factory/issue-1 main のように push 先を並べることを防ぐ（タブ区切りも止める）
       - name: Restrict permissions in this runner
         run: |
           jq '.permissions.ask -= ["Bash(git push *)"]
@@ -47,7 +48,8 @@ jobs:
                 "Edit(.github/**)", "Write(.github/**)",
                 "Edit(.claude/**)", "Write(.claude/**)",
                 "Edit(package.json)", "Write(package.json)",
-                "Bash(git push *:*)"
+                "Bash(git push *:*)",
+                "Bash(git push origin * *)", "Bash(git push -u origin * *)", "Bash(git push *\t*)"
               ]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
           mv "$RUNNER_TEMP/settings.json" .claude/settings.json
           git update-index --skip-worktree .claude/settings.json
