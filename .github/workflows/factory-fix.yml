@@ -127,7 +127,8 @@ jobs:
                 "Edit(.github/**)", "Write(.github/**)",
                 "Edit(.claude/**)", "Write(.claude/**)",
                 "Edit(package.json)", "Write(package.json)",
-                "Bash(git push *:*)"
+                "Bash(git push *:*)",
+                "Bash(git push origin * *)", "Bash(git push -u origin * *)", "Bash(git push *\t*)"
               ]' .claude/settings.json > "$RUNNER_TEMP/settings.json"
           mv "$RUNNER_TEMP/settings.json" .claude/settings.json
           git update-index --skip-worktree .claude/settings.json
