@@ -50,6 +50,7 @@ test('ダウンロードした dmg の大きさとハッシュが、リリース
 });
 
 test('隔離された場所や、書き込めない場所のアプリは入れ替えないこと', async () => {
+  test.skip(process.platform === 'win32', 'macOS のアプリの入れ替えの判定で、chmod も使うため');
   const testInfo = test.info();
   const bundle = testInfo.outputPath('apps/markit.app');
   fs.mkdirSync(bundle, {recursive: true});

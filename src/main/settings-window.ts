@@ -11,6 +11,8 @@ export interface SettingsHandlers {
   setConfirmPermanentDelete: (confirm: boolean) => void;
 }
 
+const CONTENT_SIZE = {width: 520, height: 193};
+
 // 設定のウィンドウ。開くのは 1 枚だけで、開いているときにもう一度開こうとしたら前に出す
 export default class SettingsWindow {
   #window: BrowserWindow | null = null;
@@ -60,7 +62,7 @@ export default class SettingsWindow {
 
     const window = new BrowserWindow({
       title: '設定',
-      width: 520, height: 193, useContentSize: true,
+      ...CONTENT_SIZE, useContentSize: true,
       resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
       // 画面の背景（settings.scss の --bg）と揃えて、表示するまでの白い光りを出さない
       backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ececec',
@@ -70,7 +72,10 @@ export default class SettingsWindow {
       }
     });
     this.#window = window;
-    window.setMenu(null);
+    // Windows でもメニューのショートカット（Ctrl+W で閉じるなど）を使えるよう、メニューは外さずに隠す
+    window.setMenuBarVisibility(false);
+    // メニューバーの高さを足して開くので、隠した分だけ余る高さを戻す
+    window.setContentSize(CONTENT_SIZE.width, CONTENT_SIZE.height);
 
     // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む
     if (devServerUrl) {

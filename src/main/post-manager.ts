@@ -316,7 +316,6 @@ export default class PostManager {
     } else {
       void window.loadFile(path.join(__dirname, '../renderer/index.html'));
     }
-    window.setMenu(null);
 
     const updateBounds = () => {
       Object.assign(instance.bounds, window.getBounds());

@@ -227,11 +227,11 @@ function formatArchivedAt(date: Date): string {
   return `${year}${date.getMonth() + 1}/${date.getDate()} ${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
-// メニュー（macOS）またはトレイメニューを作り直す
+// メニューを作り直す。Windows ではトレイメニューも作り直す。
+// Windows のアプリケーションメニューは画面には出ないが、ショートカットを使えるようにするために作る
 function updateMenu() {
-  if (process.platform === 'darwin') {
-    createMenu();
-  } else {
+  createMenu();
+  if (process.platform !== 'darwin') {
     createTrayMenu();
   }
 }
@@ -247,10 +247,9 @@ function withFocusedPost(action: (webContents: WebContents) => void | Promise<vo
   }
 }
 
-// 付箋を片付けるショートカット。アプリケーションメニューのない Windows では使えないので、macOS だけで表示する
-const ARCHIVE_KEY = 'Cmd+W';
-const DELETE_KEY = 'Shift+Cmd+D';
-const macOnly = (accelerator: string) => process.platform === 'darwin' ? accelerator : undefined;
+// 付箋を片付けるショートカット
+const ARCHIVE_KEY = 'CmdOrCtrl+W';
+const DELETE_KEY = 'Shift+CmdOrCtrl+D';
 
 // 付箋を右クリックしたときのメニュー。右クリックした付箋を対象にする
 function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionText}: ContextMenuParams) {
@@ -274,9 +273,9 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
 
   Menu.buildFromTemplate([
     ...editItems,
-    { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: macOnly(ARCHIVE_KEY), click: run((w) => postManager.archive(w)) },
+    { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: ARCHIVE_KEY, click: run((w) => postManager.archive(w)) },
     { type: 'separator' },
-    { label: '完全に削除...', icon: menuIcon('trash'), accelerator: macOnly(DELETE_KEY), click: run(deletePermanently) }
+    { label: '完全に削除...', icon: menuIcon('trash'), accelerator: DELETE_KEY, click: run(deletePermanently) }
   ]).popup({window});
 }
 
@@ -329,7 +328,7 @@ async function deletePermanently(webContents: WebContents) {
   settingsWindow.notifyChanged();
 }
 
-// Cmd+W。付箋ならアーカイブし、設定のウィンドウなら閉じる
+// Cmd+W（Windows では Ctrl+W）。付箋ならアーカイブし、設定のウィンドウなら閉じる
 function closeOrArchive() {
   const window = BrowserWindow.getFocusedWindow();
   if (window && settingsWindow.is(window)) {
@@ -346,20 +345,21 @@ function createMenu() {
       submenu: [
         ...unopenedMenuItems(),
         { label: `${app.name} について`, icon: menuIcon('info.circle'), click: () => void showAbout() },
-        updateMenuItem(),
+        // 入れ替えは macOS の dmg にしか対応していない
+        ...(process.platform === 'darwin' ? [updateMenuItem()] : []),
         { type: 'separator' },
-        { label: '設定...', icon: menuIcon('gearshape'), accelerator: 'Cmd+,', click: () => settingsWindow.open() },
+        { label: '設定...', icon: menuIcon('gearshape'), accelerator: 'CmdOrCtrl+,', click: () => settingsWindow.open() },
         { type: 'separator' },
         { label: '付箋フォルダを開く', icon: menuIcon('folder'), click: () => void shell.openPath(postManager.folder) },
         { label: 'アーカイブを開く', icon: menuIcon('archivebox'), click: () => void postManager.openArchive() },
-        { label: '終了', icon: menuIcon('power'), accelerator: 'Cmd+Q', click: () => app.quit() }
+        { label: '終了', icon: menuIcon('power'), accelerator: process.platform === 'darwin' ? 'Cmd+Q' : undefined, click: () => app.quit() }
       ]
     },
     {
       label: 'ファイル',
       submenu: [
-        { label: '新しい付箋', icon: menuIcon('square.and.pencil'), accelerator: 'Cmd+N', click: () => addPost('md') },
-        { label: '新しいテキストの付箋', icon: menuIcon('doc.badge.plus'), accelerator: 'Shift+Cmd+N', click: () => addPost('txt') },
+        { label: '新しい付箋', icon: menuIcon('square.and.pencil'), accelerator: 'CmdOrCtrl+N', click: () => addPost('md') },
+        { label: '新しいテキストの付箋', icon: menuIcon('doc.badge.plus'), accelerator: 'Shift+CmdOrCtrl+N', click: () => addPost('txt') },
         { type: 'separator' },
         { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: ARCHIVE_KEY, click: closeOrArchive },
         { type: 'separator' },
