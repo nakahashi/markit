@@ -7,6 +7,7 @@ import {devServerUrl} from './dev-server';
 import PostManager, {type NewPostExtension} from './post-manager';
 import {handlePostImage, registerPostImageScheme} from './post-image';
 import SettingsWindow from './settings-window';
+import Updater from './updater';
 import type {AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
@@ -44,6 +45,7 @@ settingsWindow.registerIpc(ipcMain);
 let watcher: FSWatcher | null = null;
 // ガベージコレクションで消えないよう参照を持っておく
 let tray: Tray | null = null;
+let updater: Updater | null = null;
 
 app.on('ready', () => {
   // 状態ファイルは終了時に必ず書くので、なければ初めての起動とみなす
@@ -82,6 +84,9 @@ app.on('ready', () => {
   updateMenu();
 
   watchFolder();
+
+  updater = new Updater(typeof saved.lastUpdateCheck === 'string' ? saved.lastUpdateCheck : undefined, saveStatus);
+  updater.start();
 });
 
 app.on('before-quit', () => {
@@ -98,9 +103,9 @@ function denyPermissions() {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
-// 設定を変えたときと、終了時に書き込む
+// 設定を変えたとき、新しい版を確認したとき、終了時に書き込む
 function saveStatus() {
-  fs.writeFileSync(STATUS_FILE, JSON.stringify(postManager.status, null, '  '));
+  fs.writeFileSync(STATUS_FILE, JSON.stringify({...postManager.status, lastUpdateCheck: updater?.lastCheck}, null, '  '));
 }
 
 // パッケージ化したアプリではバンドル（app.asar）内に書き込めないので、書類フォルダの下に置く

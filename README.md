@@ -31,7 +31,9 @@ macOS 13（Ventura）以降が必要です。Intel Mac 版と Windows 版は配�
 
 付箋は `~/Documents/markit` に保存されます。場所は設定の画面で変えられます。
 
-自動更新はありません。新しい版は [Releases](https://github.com/nakahashi/markit/releases) から入れ直してください。
+1 日に 1 回、新しい版があるかを GitHub に確認します。あればダイアログで知らせ、「更新」を押すとダウンロードして入れ替え、再起動します。更新の後に、書類フォルダなどへのアクセスの許可を macOS がもう一度聞くことがあります。
+
+0.2.1 以前には自動更新がないので、[Releases](https://github.com/nakahashi/markit/releases) から入れ直してください。
 
 ## 開発
 

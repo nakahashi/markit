@@ -698,11 +698,11 @@ test('CSP で、画面からファイルの読み込み・フォームの送信�
 test.describe('配布版', () => {
   // Electron の app.isPackaged を true にして起動し、付箋と設定の画面が開くのを待って、出力を返す。
   // Playwright はデバッグ用のポートでアプリを操作するので使えない。代わりに packaged-probe.cjs が様子を書き出す
-  const runPackaged = async (appDir: string, testInfo: TestInfo, args: string[], env: Record<string, string> = {}) => {
+  const runPackaged = async (appDir: string, testInfo: TestInfo, args: string[], env: Record<string, string> = {}, status: Partial<AppStatus> = {}) => {
     // 配布版の既定の付箋フォルダは本物の書類フォルダの下なので、必ずテスト用のフォルダを指定しておく
     const userData = testInfo.outputPath('user-data');
     fs.mkdirSync(userData, {recursive: true});
-    fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({folder: path.join(appDir, 'posts')}));
+    fs.writeFileSync(path.join(userData, 'status.json'), JSON.stringify({folder: path.join(appDir, 'posts'), ...status}));
 
     const child = spawn(electronPath as unknown as string, [
       '-r', path.join(__dirname, 'no-focus.cjs'), '-r', path.join(__dirname, 'packaged-probe.cjs'),
@@ -746,6 +746,38 @@ test.describe('配布版', () => {
       expect(pipe).toBe('');
     });
   }
+
+  test.describe('新しい版の確認', () => {
+    // 配布しているのは Apple Silicon の macOS 版だけなので、ほかでは確認しない
+    test.skip(process.platform !== 'darwin' || process.arch !== 'arm64');
+
+    const readStatus = (testInfo: TestInfo) =>
+      JSON.parse(fs.readFileSync(path.join(testInfo.outputPath('user-data'), 'status.json'), 'utf8')) as AppStatus;
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+
+    test('前の確認から 1 日たっていれば確認し、新しい版があれば更新するかを聞くこと', async ({appDir}, testInfo) => {
+      const lastUpdateCheck = hoursAgo(25);
+      const {log} = await runPackaged(appDir, testInfo, [], {PROBE_LATEST_VERSION: '999.0.0'}, {lastUpdateCheck});
+      expect(log).toContain('fetch= https://api.github.com/repos/nakahashi/markit/releases/latest');
+      expect(log).toContain('dialog=markit 999.0.0 が公開されています。 [更新,あとで]');
+      // 「あとで」を選んだら、ダウンロードしない
+      expect(log).not.toContain('/releases/download/');
+      expect(Date.parse(readStatus(testInfo).lastUpdateCheck ?? '')).toBeGreaterThan(Date.parse(lastUpdateCheck));
+    });
+
+    test('新しい版がなければ、何も聞かないこと', async ({appDir}, testInfo) => {
+      const {log} = await runPackaged(appDir, testInfo, []);
+      expect(log).toContain('fetch=');
+      expect(log).not.toContain('dialog=');
+      expect(readStatus(testInfo).lastUpdateCheck).toBeDefined();
+    });
+
+    test('前の確認から 1 日たっていなければ、確認しないこと', async ({appDir}, testInfo) => {
+      const {log} = await runPackaged(appDir, testInfo, [], {PROBE_LATEST_VERSION: '999.0.0'}, {lastUpdateCheck: hoursAgo(23)});
+      expect(log).not.toContain('fetch=');
+      expect(log).not.toContain('dialog=');
+    });
+  });
 });
 
 test.describe('Markdown のプレビューの HTML', () => {

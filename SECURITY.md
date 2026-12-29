@@ -18,7 +18,7 @@
 
 ## 対象のバージョン
 
-修正するのは[最新のリリース](https://github.com/nakahashi/markit/releases/latest)だけです。自動更新はないので、古い版を使っている場合は最新版を入れてください。
+修正するのは[最新のリリース](https://github.com/nakahashi/markit/releases/latest)だけです。新しい版が出るとアプリが知らせるので、更新してください。自動更新のない 0.2.1 以前を使っている場合は、最新版を入れ直してください。
 
 ## 対処の考え方
 
