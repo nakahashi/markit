@@ -454,7 +454,7 @@ Markdown のファイル（[2.2](#22-付箋ファイル)）の付箋は、編集
 
 - **配布形式**: `markit.app` を入れた dmg（`markit-mac-arm64.dmg`）を GitHub Releases に置く。
   - dmg を開くと、`markit.app` と「アプリケーション」フォルダへのリンクが並び、初回起動がブロックされたときの手順が背景に表示される。
-  - `v*` のタグを push すると GitHub Actions（`.github/workflows/release.yml`）がテスト・ビルドしてリリースを作る。タグは `package.json` の `version` と一致させる。
+  - GitHub の画面から `release` ワークフロー（`.github/workflows/release.yml`）を起動すると、main をテスト・ビルドしてリリースを作る。タグは `package.json` の `version` から作る。
   - 手元で同じ dmg を作るには `npm run dist`（`lib/` に出力）。
 - **コード署名**: Apple の Developer ID による署名・公証はしていない（アドホック署名のみ）。
   そのため初回起動時に macOS がブロックする。「システム設定 > プライバシーとセキュリティ」の「このまま開く」で起動できる。

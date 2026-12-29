@@ -1,6 +1,6 @@
 # PR と main への push で、Ubuntu で回せるチェック（typecheck・lint・build）を回す
 # Electron の E2E は macOS が必要で、ランナーの空き待ちが長く PR の関門に向かないので、ここでは回さない
-# E2E は手元で回す。CI の macOS で回したいときは e2e-mac.yml を手動で起動する。タグを打ったときは release.yml が全件を回す
+# E2E は手元で回す。CI の macOS で回したいときは e2e-mac.yml を手動で起動する。リリースのときは release.yml が全件を回す
 name: ci
 
 # パスフィルタは付けない。required check にしたとき、スキップされて待ち続ける状態を避けるため
@@ -28,6 +28,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # release-prepare.yml が作ったリリースノートの下書きを、書き終えないままマージしないようにする
+      - name: Check release notes
+        run: |
+          if grep -rl -e '<!-- release-draft' -e '（書く' docs/releases; then
+            echo "::error::リリースノートが下書きのままです。「（書く）」を埋め、先頭のコメントを消してください"
+            exit 1
+          fi
 
       # mise.toml の Node を使う
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2

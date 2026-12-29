@@ -1,16 +1,71 @@
-# v* のタグを push すると、macOS（Apple Silicon）版をビルドして GitHub Releases に置く
+# main にあるバージョンの macOS（Apple Silicon）版をテスト・ビルドし、タグを作って GitHub Releases に公開する
+# 手動（Actions の画面の Run workflow）でだけ起動する。バージョンは先に release-prepare.yml の PR で上げておく
+# 手順は docs/release.md
 name: release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions: {}
 
+# 二重に公開しないように、1 つずつ動かす
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  # 時間のかかる macOS のジョブの前に、公開してよい状態かを確かめる
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      # 公開リポジトリなので、オーナー本人が main で起動したときだけ進める
+      - name: Check trigger
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$ACTOR" != "$OWNER" ]; then
+            echo "::error::リリースできるのは $OWNER だけです"
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::main で起動してください（今は $GITHUB_REF）"
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 公開済みのバージョンや、リリースノートがない・下書きのままのバージョンは公開しない
+      - name: Check version and release notes
+        id: version
+        run: |
+          tag="v$(jq -r .version package.json)"
+          notes="docs/releases/$tag.md"
+          existing=$(git ls-remote --tags origin "refs/tags/$tag")
+          if [ -n "$existing" ]; then
+            echo "::error::$tag のタグはもうあります。先に release-prepare でバージョンを上げてください"
+            exit 1
+          fi
+          if [ ! -s "$notes" ]; then
+            echo "::error::リリースノート $notes がありません"
+            exit 1
+          fi
+          if grep -q -e '<!-- release-draft' -e '（書く' "$notes"; then
+            echo "::error::リリースノート $notes が下書きのままです"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   # 依存パッケージのコードが動くジョブ。リポジトリやリリースを書き換えられないように、読み取りだけを許す
   build:
+    needs: check
     permissions:
       contents: read
     # macos-latest は Apple Silicon のランナー
@@ -25,22 +80,7 @@ jobs:
 
       - run: npm ci
 
-      # タグとアプリのバージョンがずれたまま配布しないようにする
-      - name: Check version
-        run: |
-          if [ "v$(node -p 'require("./package.json").version')" != "$GITHUB_REF_NAME" ]; then
-            echo "package.json の version とタグ ($GITHUB_REF_NAME) が一致しません" >&2
-            exit 1
-          fi
-
-      # リリースノートがないまま公開しないようにする
-      - name: Check release notes
-        run: |
-          if [ ! -s "docs/releases/$GITHUB_REF_NAME.md" ]; then
-            echo "リリースノート docs/releases/$GITHUB_REF_NAME.md がありません" >&2
-            exit 1
-          fi
-
+      # E2E も全件回す。失敗したら release は動かず、タグもリリースもできない
       - run: npm test
 
       - run: npm run dist
@@ -54,12 +94,12 @@ jobs:
 
   # 書き込みの権限を持つジョブ。npm ci やビルドなど、依存パッケージのコードはここで動かさない
   release:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      # リリースノートは build から受け取らず、タグのものを使う
+      # リリースノートは build から受け取らず、リポジトリのものを使う
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -69,8 +109,10 @@ jobs:
           name: dmg
           path: lib
 
+      # タグは --target のコミット（起動したときの main）に作られる
       # --generate-notes は、ノートの後ろに前のタグからの変更へのリンクを足す
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" lib/markit-mac-arm64.dmg --title "$GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" --generate-notes
+          TAG: ${{ needs.check.outputs.tag }}
+        run: gh release create "$TAG" lib/markit-mac-arm64.dmg --target "$GITHUB_SHA" --title "$TAG" --notes-file "docs/releases/$TAG.md" --generate-notes

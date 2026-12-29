@@ -1,0 +1,132 @@
+# 次のバージョンに上げて、リリースノートの下書きを置いたブランチ release/v* を作る
+# 手動（Actions の画面の Run workflow）でだけ起動する。PR を作ってマージするのは人がやる。公開は release.yml
+# 手順は docs/release.md
+name: release-prepare
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'バージョンの上げ方（patch: 不具合の修正や小さな改善 / minor: 機能の追加 / major: 大きな区切り）'
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+jobs:
+  # 書き込みの権限を持つので、npm ci やビルドなど、依存パッケージのコードはここで動かさない
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # 公開リポジトリなので、オーナー本人が main で起動したときだけ進める
+      - name: Check trigger
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$ACTOR" != "$OWNER" ]; then
+            echo "::error::リリースの準備ができるのは $OWNER だけです"
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::main で起動してください（今は $GITHUB_REF）"
+            exit 1
+          fi
+
+      # 前のタグからのコミットを下書きに並べるので、履歴とタグをすべて取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Bump version
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          current="v$(jq -r .version package.json)"
+          # 準備だけして公開していないバージョンを、飛ばさないようにする
+          if ! git rev-parse -q --verify "refs/tags/$current" > /dev/null; then
+            echo "::error::$current はまだ公開していません。先に release を起動してください"
+            exit 1
+          fi
+
+          npm version "$BUMP" --no-git-tag-version --ignore-scripts
+          version=$(jq -r .version package.json)
+          sed -i -E "s/^(- 対象バージョン: )[^(（]+/\1$version/" docs/spec.md
+
+          # コメントの中のコミットの一覧は、ノートを書くときの材料。コメントが残っている間は CI が失敗する
+          {
+            echo '<!-- release-draft'
+            echo "$current からの変更は次のとおり。これを見て下の「（書く）」を埋め、使わない見出しとこのコメントを消す（消すまで CI は通らない）"
+            echo
+            git log --no-merges --reverse --format='- %s' "$current..HEAD" | sed 's/-->/→/g'
+            echo '-->'
+            cat <<'NOTES'
+          （書く: この版の要点を 1〜2 文で）
+
+          ## 新しい機能
+
+          - （書く）
+
+          ## 改善
+
+          - （書く）
+
+          ## 不具合の修正
+
+          - （書く）
+
+          ## 更新のしかた
+
+          「markit」メニューの「更新を確認...」を選びます。0.2.1 以前にはこのメニューがないので、markit を終了してから、下の Assets の `markit-mac-arm64.dmg` をダウンロードして開き、`markit` を「アプリケーション」フォルダへドラッグして置き換えます。付箋はそのまま残ります。
+
+          初回の起動がブロックされたら、「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押してください。
+
+          動作環境: Apple Silicon の Mac / macOS 13（Ventura）以降
+          NOTES
+          } > "docs/releases/v$version.md"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      # 同じブランチがもうあるときは push が拒否されて止まる。書きかけのノートを上書きしない
+      - name: Push branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "release/$TAG"
+          git add package.json package-lock.json docs/spec.md "docs/releases/$TAG.md"
+          git commit -m "🆙 $TAG"
+          gh auth setup-git
+          if ! git push origin "release/$TAG"; then
+            echo "::error::release/$TAG を push できませんでした。前に準備したブランチが残っていれば、それを使うか、消してからやり直してください"
+            exit 1
+          fi
+
+      # GITHUB_TOKEN で作った PR では ci が動かないので、PR は人がリンクから作る
+      - name: Show next steps
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          title=$(jq -rn --arg t "🆙 $TAG" '$t | @uri')
+          {
+            echo "## $TAG の準備ができました"
+            echo
+            echo "1. [リリースノートを書く]($REPO_URL/edit/release/$TAG/docs/releases/$TAG.md)（\`release/$TAG\` にそのままコミットする）"
+            echo "2. [PR を作る]($REPO_URL/compare/main...release/$TAG?expand=1&title=$title)。CI が通ったらマージする"
+            echo "3. [release を起動する]($REPO_URL/actions/workflows/release.yml)（Run workflow を押す）"
+          } >> "$GITHUB_STEP_SUMMARY"
