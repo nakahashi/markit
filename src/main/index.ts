@@ -289,7 +289,11 @@ function watchFolder() {
   watcher = watch(folder, {
     ignoreInitial: true,
     depth: 1,
-    ignored: (fullPath) => fullPath !== folder && ![folder, archiveFolder].includes(path.dirname(fullPath)),
+    // chokidar 6 は区切りを '/' に揃えたパスを渡す。Windows では folder と区切りが違うので、path.normalize で '\' に戻して比べる
+    ignored: (fullPath) => {
+      const normalized = path.normalize(fullPath);
+      return normalized !== folder && ![folder, archiveFolder].includes(path.dirname(normalized));
+    },
     awaitWriteFinish: {stabilityThreshold: 300, pollInterval: 100}
   });
   watcher.on('all', (event, fullPath) => {
