@@ -13,6 +13,19 @@ export function toggleTask(content: string, offset: number): string | null {
   return content.slice(0, at) + (match[1] === ' ' ? 'x' : ' ') + content.slice(at + 1);
 }
 
+// 画像を入れる Markdown。複数あれば空行で区切る
+export function imageMarkdown(paths: string[]): string {
+  return paths.map((path) => `![](${path})`).join('\n\n');
+}
+
+// content の最後に、前の内容と空行で区切って text を足した内容を返す
+export function appendBlock(content: string, text: string): string {
+  if (content === '' || content.endsWith('\n\n')) {
+    return content + text;
+  }
+  return content + (content.endsWith('\n') ? '\n' : '\n\n') + text;
+}
+
 // リスト項目の行頭（字下げ、リストの記号と後ろの空白、あればチェックボックス）
 const LIST_ITEM = /^([ \t]*)(?:([-*+])|(\d+)([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/;
 

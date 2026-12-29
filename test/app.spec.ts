@@ -803,6 +803,213 @@ test.describe('Markdown のプレビューの画像', () => {
   });
 });
 
+test.describe('付箋に入れる画像', () => {
+  test.use({initialPosts: {'memo.md': '# memo'}});
+
+  const png = fs.readFileSync(path.join(__dirname, '../icons/tray.png'));
+  const NAME = /^\d{4}-\d{2}-\d{2}_\d{6}(-\d+)?\.png$/;
+  const LINK = String.raw`!\[\]\(images/\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\.png\)`;
+  const read = (dir: string, file: string) => fs.readFileSync(path.join(dir, file), 'utf8');
+  const images = (dir: string) => fs.existsSync(path.join(dir, 'images')) ? fs.readdirSync(path.join(dir, 'images')).toSorted() : [];
+
+  interface TestFile {
+    name: string;
+    type?: string;
+    size?: number;
+  }
+  // 本物のクリップボードには触れず、貼り付けやドロップのイベントを送る。イベントが付箋で処理されたかを返す
+  const send = (page: Page, event: 'paste' | 'drop', target: string, files: TestFile[], text = '') => page.evaluate(`(() => {
+    const data = new DataTransfer();
+    const bytes = Uint8Array.from(atob(${JSON.stringify(png.toString('base64'))}), (c) => c.charCodeAt(0));
+    for (const {name, type, size} of ${JSON.stringify(files)}) {
+      data.items.add(new File([size ? new Uint8Array(size) : bytes], name, {type: type ?? 'image/png'}));
+    }
+    if (${JSON.stringify(text)}) {
+      data.setData('text/plain', ${JSON.stringify(text)});
+    }
+    const init = {bubbles: true, cancelable: true};
+    const event = ${JSON.stringify(event)} === 'paste'
+      ? new ClipboardEvent('paste', {...init, clipboardData: data})
+      : new DragEvent('drop', {...init, dataTransfer: data});
+    return !document.querySelector(${JSON.stringify(target)}).dispatchEvent(event);
+  })()`);
+  const edit = async (page: Page) => {
+    await page.locator('.preview').click({position: {x: 100, y: 140}});
+    await expect(page.locator('#editor')).toBeFocused();
+  };
+
+  // ダイアログを出さずに詳細を記録し、最初のボタンを選んだことにする
+  const stubDetail = (app: ElectronApplication) => app.evaluate(({dialog}) => {
+    const details: string[] = [];
+    Reflect.set(globalThis, 'details', details);
+    Object.assign(dialog, {showMessageBox: (...args: unknown[]) => {
+      details.push(String(Reflect.get(Object(args.at(-1)), 'detail')));
+      return Promise.resolve({response: 0, checkboxChecked: false});
+    }});
+  });
+  const details = (app: ElectronApplication): Promise<string[]> => app.evaluate(() => Reflect.get(globalThis, 'details'));
+
+  test('編集中に貼り付けると、保存してカーソルの位置に入れ、取り消せて、プレビューに表示すること', async ({post, postsDir}) => {
+    const editor = post.locator('#editor');
+    await edit(post);
+    await editor.fill('ab');
+    await editor.press('ArrowLeft');
+    expect(await send(post, 'paste', '#editor', [{name: 'image.png'}])).toBe(true);
+    await expect(editor).toHaveValue(new RegExp(`^a${LINK}b$`));
+    expect(images(postsDir)).toEqual([expect.stringMatching(NAME)]);
+    expect(fs.readFileSync(path.join(postsDir, 'images', images(postsDir)[0])).equals(png)).toBe(true);
+
+    await editor.press('ControlOrMeta+z');
+    await expect(editor).toHaveValue('ab');
+    await editor.press('ControlOrMeta+Shift+z');
+    await editor.blur();
+    await expect.poll(() => post.locator('.preview img').evaluate((image) => Reflect.get(image, 'naturalWidth') > 0)).toBe(true);
+    expect(read(postsDir, 'memo.md')).toMatch(new RegExp(`^a${LINK}b$`));
+  });
+
+  test('画像データと文字の両方があるときは文字を、コピーした画像ファイルなら画像を入れること', async ({post, postsDir}) => {
+    await edit(post);
+    expect(await send(post, 'paste', '#editor', [{name: 'image.png'}], 'cell')).toBe(false);
+    expect(images(postsDir)).toEqual([]);
+
+    // ディスクにあるファイルは、ファイル選択の欄を通して用意する
+    await post.evaluate(`document.body.append(Object.assign(document.createElement('input'), {type: 'file', id: 'file'}))`);
+    await post.locator('#file').setInputFiles(path.join(__dirname, '../icons/tray.png'));
+    await post.locator('#editor').focus();
+    expect(await post.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(document.getElementById('file').files[0]);
+      data.setData('text/plain', 'tray.png');
+      return !document.getElementById('editor').dispatchEvent(
+        new ClipboardEvent('paste', {bubbles: true, cancelable: true, clipboardData: data}));
+    })()`)).toBe(true);
+    await expect.poll(() => images(postsDir)).toEqual([expect.stringMatching(NAME)]);
+  });
+
+  test('プレビューに落とすと、画像だけを内容の最後に入れて保存し、プレビューのままにすること', async ({post, postsDir}) => {
+    await expect(post.locator('.preview')).toBeVisible();
+    // 画像がないときは何も入れないが、ファイルを開く動作もさせない
+    expect(await send(post, 'drop', '.preview', [{name: 'a.txt', type: 'text/plain'}])).toBe(true);
+    expect(await send(post, 'drop', '.preview',
+      [{name: 'a.png'}, {name: 'a.txt', type: 'text/plain'}, {name: 'b.PNG'}])).toBe(true);
+    await expect.poll(() => read(postsDir, 'memo.md')).toMatch(new RegExp(`^# memo\n\n${LINK}\n\n${LINK}$`));
+    expect(images(postsDir)).toHaveLength(2);
+    await expect(post.locator('.preview img')).toHaveCount(2);
+  });
+
+  test('編集中に落とすと、カーソルの位置に入れること', async ({post}) => {
+    await edit(post);
+    await post.locator('#editor').fill('ab');
+    await post.locator('#editor').press('ArrowLeft');
+    await send(post, 'drop', '#editor', [{name: 'a.png'}]);
+    await expect(post.locator('#editor')).toHaveValue(new RegExp(`^a${LINK}b$`));
+  });
+
+  test('対応していない形式や大きすぎる画像は入れずに知らせ、入れられる画像は入れること', async ({app, post, postsDir}) => {
+    await expect(post.locator('.preview')).toBeVisible();
+    await stubDetail(app);
+    await send(post, 'drop', '.preview',
+      [{name: 'a.heic', type: ''}, {name: 'big.png', size: 20 * 1024 * 1024 + 1}, {name: 'ok.png'}]);
+    await expect.poll(() => read(postsDir, 'memo.md')).toMatch(new RegExp(`^# memo\n\n${LINK}$`));
+    expect(images(postsDir)).toHaveLength(1);
+    expect(await details(app)).toEqual([
+      expect.stringMatching(/^a\.heic: 対応していない形式です。.*\nbig\.png: 20MB を超えています。$/)
+    ]);
+  });
+
+  test('images が付箋フォルダの外へのリンクのときは、保存しないこと', async ({app, post, postsDir}, testInfo) => {
+    const outside = testInfo.outputPath('outside');
+    fs.mkdirSync(outside);
+    fs.symlinkSync(outside, path.join(postsDir, 'images'));
+    await expect(post.locator('.preview')).toBeVisible();
+    await stubDetail(app);
+    await send(post, 'drop', '.preview', [{name: 'a.png'}]);
+    await expect.poll(() => details(app)).toEqual([expect.stringContaining('付箋フォルダの外へのリンク')]);
+    expect(fs.readdirSync(outside)).toEqual([]);
+    expect(read(postsDir, 'memo.md')).toBe('# memo');
+  });
+
+  test.describe('Markdown ではない付箋', () => {
+    test.use({initialPosts: {'post_0.txt': 'hello'}});
+
+    test('画像を貼り付けても落としても、何もしないこと', async ({post, postsDir}) => {
+      await post.locator('#editor').focus();
+      expect(await send(post, 'paste', '#editor', [{name: 'a.png'}])).toBe(false);
+      expect(await send(post, 'drop', '#editor', [{name: 'a.png'}])).toBe(true);
+      // 画面を通さずに頼まれても保存しないこと
+      expect(await post.evaluate(`markit.saveImages([{name: 'a.png', data: new Uint8Array(1)}])`)).toEqual([]);
+      expect(images(postsDir)).toEqual([]);
+      await expect(post.locator('#editor')).toHaveValue('hello');
+    });
+  });
+
+  test.describe('片付けたとき', () => {
+    const image = (n: number) => `2026-12-29_10300${n}.png`;
+    const link = (n: number) => `![](images/${image(n)})`;
+    test.use({initialPosts: {
+      'memo.md': `memo ${[0, 1, 2, 3].map(link).join(' ')} ![](images/own.png)`,
+      'other.md': `other ${link(1)}`,
+      'draft.md': 'draft'
+    }});
+
+    const putImages = (dir: string) => {
+      fs.mkdirSync(path.join(dir, 'images'));
+      for (const file of [...[0, 1, 2, 3, 4].map(image), 'own.png']) {
+        fs.writeFileSync(path.join(dir, 'images', file), png);
+      }
+      fs.mkdirSync(path.join(dir, 'archive'));
+      fs.writeFileSync(path.join(dir, 'archive', '2026-12-28_103000_old.md'), link(2));
+    };
+    const deletePost = async (app: ElectronApplication, start: string) => {
+      const contents = await shownContents(app);
+      await focusPost(app, await findPost(app, contents.find((content) => content.startsWith(start))!));
+      await clickMenu(app, '完全に削除...');
+    };
+
+    test('完全に削除すると、その付箋だけの取り込み画像を消し、ほかで使う画像と自分で置いた画像は残すこと', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(3);
+      putImages(postsDir);
+      // 保存していない編集で使っている画像も残すこと
+      const draft = await findPost(app, 'draft');
+      await edit(draft);
+      await draft.locator('#editor').fill(link(3));
+      await stubDetail(app);
+      await deletePost(app, 'memo');
+      await expect.poll(() => windowCount(app)).toBe(2);
+
+      expect(read(postsDir, 'draft.md')).toBe('draft');
+      expect(images(postsDir)).toEqual([image(1), image(2), image(3), image(4), 'own.png']);
+      expect(await details(app)).toEqual([expect.stringMatching(
+        /\nこの付箋の画像 1 枚も消します。\nほかの付箋でも使っている画像 3 枚は残します。$/)]);
+    });
+
+    test('読めないファイルがあるときは、使われているかもしれない画像を残すこと', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(3);
+      putImages(postsDir);
+      fs.chmodSync(path.join(postsDir, 'archive', '2026-12-28_103000_old.md'), 0);
+      await stubDetail(app);
+      await deletePost(app, 'memo');
+      await expect.poll(() => windowCount(app)).toBe(2);
+      expect(images(postsDir)).toHaveLength(6);
+      expect(await details(app)).toEqual([expect.stringContaining('確かめられない画像 3 枚は残します。')]);
+    });
+
+    test('アーカイブでは画像を残し、付箋に戻すとまた表示すること', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(3);
+      putImages(postsDir);
+      await (await findPost(app, `other ${link(1)}`)).locator('.fa-archive').click();
+      await expect.poll(() => windowCount(app)).toBe(2);
+      expect(images(postsDir)).toHaveLength(6);
+
+      await expect.poll(() => restoreLabels(app)).toContainEqual(expect.stringMatching(/^other/));
+      await clickRestore(app, 'other');
+      await expect.poll(async () => (await shownContents(app)).length).toBe(3);
+      const restored = await findPost(app, `other ${link(1)}`);
+      await expect.poll(() => restored.locator('.preview img').evaluate((e) => Reflect.get(e, 'naturalWidth') > 0)).toBe(true);
+    });
+  });
+});
+
 test.describe('Markdown のプレビューのリンクの行き先', () => {
   test.use({initialPosts: {'hint.md': [
     '[https://bank.example](https://evil.example/login "https://bank.example")',

@@ -1,16 +1,30 @@
-import React, {type ChangeEvent, type FocusEvent, type KeyboardEvent, type MouseEvent} from 'react';
+import React, {type ChangeEvent, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type MouseEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
 import 'highlight.js/styles/github.css';
 import './style.scss';
-import {editOnEnter, toggleTask} from './markdown-edit';
+import {IMAGE_FILE, MAX_IMAGE_SIZE} from '../shared/types';
+import {appendBlock, editOnEnter, imageMarkdown, toggleTask} from './markdown-edit';
 import {Preview} from './preview';
 
 // preload で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
 const markit = window.markit;
 
 interface PostProps {}
+
+// 画像のファイルか。入れられない形式（HEIC など）も、そのことを知らせるために含める
+function isImage(file: File): boolean {
+  return file.type.startsWith('image/') || IMAGE_FILE.test(file.name) || /\.(heic|heif|tiff?)$/i.test(file.name);
+}
+
+// 貼り付けた内容から、付箋に入れる画像を選ぶ。文字として貼り付けるときは空になる
+function pastedImages(data: DataTransfer): File[] {
+  const images = [...data.files].filter(isImage);
+  // Finder でコピーしたファイルにはファイル名の文字も付くので、画像を優先する。
+  // 表計算ソフトのセルなど、画像データと文字の両方があるときは、文字を貼り付ける
+  return images.some((file) => markit.isDiskFile(file)) || !data.getData('text/plain') ? images : [];
+}
 
 // Markdown マーク（https://github.com/dcurtis/markdown-mark 、CC0）。色は文字色に合わせる
 function MarkdownIcon() {
@@ -58,6 +72,8 @@ class Post extends React.Component<PostProps, PostViewState> {
   #focusedAt = -Infinity;
   // プレビューで押したクリックが、ウィンドウにフォーカスを移すためのものか
   #activationClick = false;
+  // この付箋の中の文字や画像をドラッグしているところか
+  #draggingInside = false;
 
   state: PostViewState = {
     content: '',
@@ -236,6 +252,66 @@ class Post extends React.Component<PostProps, PostViewState> {
     }
   }
 
+  handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = this.state.markdown ? pastedImages(event.clipboardData) : [];
+    if (images.length > 0) {
+      event.preventDefault();
+      void this.insertImages(images);
+    }
+  }
+
+  handleDragStart = () => {
+    this.#draggingInside = true;
+  }
+
+  handleDragEnd = () => {
+    this.#draggingInside = false;
+  }
+
+  // 外からファイルをドラッグしているか。プレビューの画像を同じ付箋に落としても、増やさない
+  isFileDrag(event: DragEvent): boolean {
+    return !this.#draggingInside && event.dataTransfer.types.includes('Files');
+  }
+
+  handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (this.isFileDrag(event)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = this.state.markdown ? 'copy' : 'none';
+    }
+  }
+
+  handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!this.isFileDrag(event)) {
+      return;
+    }
+    event.preventDefault();
+    const images = this.state.markdown ? [...event.dataTransfer.files].filter(isImage) : [];
+    if (images.length > 0) {
+      void this.insertImages(images);
+    }
+  }
+
+  // 画像を付箋フォルダに保存して、編集中ならカーソルの位置に、そうでなければ内容の最後に入れる
+  async insertImages(files: File[]) {
+    const images = await Promise.all(files.map(async (file) => ({
+      name: file.name,
+      data: file.size > MAX_IMAGE_SIZE ? null : new Uint8Array(await file.arrayBuffer())
+    })));
+    const paths = await markit.saveImages(images);
+    if (paths.length === 0) {
+      return;
+    }
+    const text = imageMarkdown(paths);
+    if (this.state.editing && document.activeElement?.id === 'editor') {
+      // Cmd+Z で取り消せるよう、入力として入れる（handleChange も呼ばれる）
+      document.execCommand('insertText', false, text);
+      return;
+    }
+    const content = appendBlock(this.state.content, text);
+    this.setState({ content });
+    markit.save(content);
+  }
+
   handlePlus = () => {
     markit.addPost();
   }
@@ -262,13 +338,15 @@ class Post extends React.Component<PostProps, PostViewState> {
           </span>
           <HeaderButton icon="fa-archive" label="アーカイブ" shortcut="⌘W" onClick={this.handleArchive}/>
         </div>
-        <div className="body fix-height">
+        <div className="body fix-height" onDragStart={this.handleDragStart} onDragEnd={this.handleDragEnd}
+          onDragOver={this.handleDragOver} onDrop={this.handleDrop}>
           {/* 高さの自動調整は入力欄の大きさで判断するので、プレビュー中も入力欄は隠すだけで残しておく */}
           <textarea id="editor" className={`fix-width fix-height${this.showsPreview ? ' hidden-editor' : ''}`}
             style={textareaStyle}
             value={this.state.content}
             onChange={this.handleChange}
             onKeyDown={this.handleKeyDown}
+            onPaste={this.handlePaste}
             onFocus={this.handleFocus}
             onBlur={this.handleBlur}
           />

@@ -1,5 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {editOnEnter, toggleTask} from '../src/renderer/markdown-edit';
+import {appendBlock, editOnEnter, toggleTask} from '../src/renderer/markdown-edit';
 
 // アプリを起動せずに、E2E（app.spec.ts）で確かめていない細かい条件だけを見る
 
@@ -36,4 +36,11 @@ test('チェックリストではない位置では、チェックを付け外�
   expect(toggleTask('- a', 0)).toBeNull();
   expect(toggleTask('- [ ] a', 2)).toBeNull();
   expect(toggleTask('- [ ] a', 0)).toBe('- [x] a');
+});
+
+test('内容の最後に足すときは、空行をちょうど 1 行挟むこと', () => {
+  expect(appendBlock('', 'x')).toBe('x');
+  expect(appendBlock('a', 'x')).toBe('a\n\nx');
+  expect(appendBlock('a\n', 'x')).toBe('a\n\nx');
+  expect(appendBlock('a\n\n', 'x')).toBe('a\n\nx');
 });

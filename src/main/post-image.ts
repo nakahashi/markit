@@ -2,10 +2,8 @@ import {net, protocol} from 'electron';
 import {pathToFileURL} from 'url';
 import path from 'path';
 import fs from 'fs';
-import {POST_IMAGE_SCHEME} from '../shared/types';
+import {IMAGE_FILE, POST_IMAGE_SCHEME} from '../shared/types';
 import {isInside, realPathInside} from './inside';
-
-const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i;
 
 // プレビューの画像を読み込む専用の URL（post-image:）を使えるようにする。app の ready より前に呼ぶ
 export function registerPostImageScheme() {

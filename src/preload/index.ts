@@ -1,5 +1,5 @@
-import {contextBridge, ipcRenderer} from 'electron';
-import type {PostInit} from '../shared/types';
+import {contextBridge, ipcRenderer, webUtils} from 'electron';
+import type {ImageInput, PostInit} from '../shared/types';
 
 // レンダラー（付箋の画面）に公開するAPI。
 // どの付箋かはメインプロセス側で送信元ウィンドウから判断する。
@@ -16,6 +16,10 @@ const api = {
   archivePost: () => ipcRenderer.send('archive-post'),
   // プレビューのリンクを開く（http / https だけ既定のブラウザで開く）
   openLink: (url: string) => ipcRenderer.send('post:open-link', url),
+  // 画像を付箋フォルダに保存する。保存できたものだけ、付箋に書く相対パスを返す
+  saveImages: (images: ImageInput[]): Promise<string[]> => ipcRenderer.invoke('post:save-images', images),
+  // ディスクにあるファイルか（スクリーンショットなどの画像データではないか）。パスは画面に渡さない
+  isDiskFile: (file: File): boolean => webUtils.getPathForFile(file) !== '',
   onContentChanged: (callback: (content: string) => void) => {
     ipcRenderer.on('post:content-changed', (_e, content: string) => callback(content));
   }

@@ -3,9 +3,11 @@ import {watch} from 'chokidar';
 import {isUtf8} from 'buffer';
 import path from 'path';
 import fs from 'fs';
-import type {AppStatus, PostInit, PostState} from '../shared/types';
+import type {AppStatus, ImageInput, PostInit, PostState} from '../shared/types';
 import {devServerUrl} from './dev-server';
+import {formatDate} from './format-date';
 import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
+import {findPostImages, readHead, removeImages, saveImage, type PostImages} from './image-store';
 import {realPathInside} from './inside';
 
 // 開いている付箋1枚ぶんの情報
@@ -448,6 +450,10 @@ export default class PostManager {
     ipcMain.on('post:draft', (e, content: string) => {
       resolve(e.sender).instance.draft = content;
     });
+    ipcMain.handle('post:save-images', (e, images: ImageInput[]) => {
+      const {window, instance} = resolve(e.sender);
+      return isMarkdown(path.basename(instance.path)) ? saveImages(window, instance, images) : [];
+    });
     ipcMain.on('post:set-auto-resize', (e, autoResize: boolean) => {
       resolve(e.sender).instance.autoResize = autoResize;
     });
@@ -580,14 +586,20 @@ export default class PostManager {
   }
 
   // 確認してから付箋ファイルを削除して付箋を閉じる。ゴミ箱を通さないので戻せない。
-  // 確認で「今後はこのダイアログを表示しない」を付けて削除したら、以後は確認しない
+  // 確認で「今後はこのダイアログを表示しない」を付けて削除したら、以後は確認しない。
+  // 付箋に入れた画像も、ほかで使っていなければ一緒に消す
   async deletePermanently(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
-    if (this.#confirmPermanentDelete) {
+    const confirmed = this.#confirmPermanentDelete;
+    if (confirmed) {
       const {response, checkboxChecked} = await dialog.showMessageBox(window, {
         type: 'warning',
         message: `「${path.basename(instance.path)}」を完全に削除しますか？`,
-        detail: 'ゴミ箱には移さないので、元に戻せません。\nバックアップやクラウドの履歴に残っている内容は消えません。',
+        detail: [
+          'ゴミ箱には移さないので、元に戻せません。',
+          'バックアップやクラウドの履歴に残っている内容は消えません。',
+          ...describeImages(imagesOf(instance))
+        ].join('\n'),
         buttons: ['削除', 'キャンセル'],
         defaultId: 1,
         cancelId: 1,
@@ -600,9 +612,19 @@ export default class PostManager {
         this.confirmPermanentDelete = false;
       }
     }
+    // 確認しているあいだに、ほかの付箋で使われたかもしれないので、消す直前に調べ直す
+    const {remove, unknown} = imagesOf(instance);
     delete instance.draft;
     fs.rmSync(instance.path, {force: true});
     window.close();
+    // 確認しなかったときは、確かめられずに残した画像もここで知らせる
+    const left = [...removeImages(remove), ...(confirmed ? [] : unknown)];
+    if (left.length > 0) {
+      await this.#showWithFolder({
+        message: `付箋の画像 ${left.length} 枚を消せませんでした。`,
+        detail: `付箋フォルダの images フォルダに残っています。\n${left.map((image) => path.basename(image)).join('\n')}`
+      });
+    }
   }
 }
 
@@ -614,6 +636,45 @@ function resolve(sender: WebContents) {
     throw new Error('付箋ではないウィンドウからの呼び出しです');
   }
   return {window, instance};
+}
+
+// 画像を保存し、付箋に書く相対パスを返す。保存できなかったものは、まとめてダイアログで知らせる
+function saveImages(window: BrowserWindow, instance: Instance, images: ImageInput[]): string[] {
+  const saved: string[] = [];
+  const errors: string[] = [];
+  for (const image of images) {
+    try {
+      saved.push(saveImage(path.dirname(instance.path), image));
+    } catch (error) {
+      errors.push(`${image.name}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (errors.length > 0) {
+    // 保存できた画像を先に付箋に入れられるよう、閉じるのを待たない
+    void dialog.showMessageBox(window, {
+      type: 'error',
+      message: '画像を付箋に入れられませんでした。',
+      detail: errors.join('\n')
+    });
+  }
+  return saved;
+}
+
+// 付箋に書かれている取り込み画像を、完全に削除するときに消すものと残すものに分ける
+function imagesOf(instance: Instance): PostImages {
+  const otherDrafts = windows.map((window) => instances.get(window))
+    .filter((other) => other !== instance)
+    .map((other) => other?.draft ?? '');
+  return findPostImages(instance.path, [readPost(instance.path) ?? '', instance.draft ?? ''], otherDrafts);
+}
+
+// 完全に削除の確認に書き足す、画像の扱い
+function describeImages({remove, shared, unknown}: PostImages): string[] {
+  return [
+    ...(remove.length > 0 ? [`この付箋の画像 ${remove.length} 枚も消します。`] : []),
+    ...(shared.length > 0 ? [`ほかの付箋でも使っている画像 ${shared.length} 枚は残します。`] : []),
+    ...(unknown.length > 0 ? [`読めないファイルがあり、使われているか確かめられない画像 ${unknown.length} 枚は残します。`] : [])
+  ];
 }
 
 // 付箋にするファイルの最大サイズ（これより大きいテキストは付箋として扱いにくいので除外）
@@ -676,17 +737,6 @@ function checkContent(fullPath: string): 'post' | 'ignored' | 'tooLarge' | 'notU
   } catch {
     // 読めない（調べる前に消えたときなど）
     return 'ignored';
-  }
-}
-
-// ファイルの先頭の size バイトだけを読む
-function readHead(fullPath: string, size: number): Uint8Array {
-  const fd = fs.openSync(fullPath, 'r');
-  try {
-    const buffer = Buffer.alloc(size);
-    return buffer.subarray(0, fs.readSync(fd, buffer, 0, size, 0));
-  } finally {
-    fs.closeSync(fd);
   }
 }
 
@@ -787,12 +837,6 @@ function moveToArchive(fullPath: string, archiveFolder: string) {
   fs.renameSync(fullPath, dest);
 }
 
-// ファイル名に使えるよう、2026-12-26_103000 の形にする（ローカル時刻）
-function formatDate(date: Date): string {
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_` +
-    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-}
-
 // アーカイブしたファイルの名前を、日時と元のファイル名に分ける。アプリが付ける形の名前でなければ null
 function parseArchiveName(file: string): {archivedAt: Date; original: string} | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})_([^.].*)$/.exec(file);
@@ -828,8 +872,6 @@ function getRestorePath(folder: string, file: string): string {
   }
   return dest;
 }
-
-const pad = (n: number) => String(n).padStart(2, '0');
 
 // 開いている付箋の未保存の内容をファイルに書き込む
 function saveDrafts() {
