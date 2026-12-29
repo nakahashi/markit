@@ -1,0 +1,136 @@
+---
+name: implement-issue
+description: markit の Issue を 1 件実装して、ドラフト PR を作る。ファクトリー（GitHub Actions の factory-implement.yml）が `/implement-issue <Issue番号>` で起動する。未決事項が残る Issue は実装せず、質問をコメントして人に戻す。
+disable-model-invocation: true
+argument-hint: "<Issue番号>"
+---
+
+# Issue を実装してドラフト PR を作る
+
+対象は Issue #$ARGUMENTS。GitHub Actions（Ubuntu）の上で、人と対話できない状態で動く。
+迷ったときに聞く相手はいないので、判断が割れるものは実装せずに Issue へ戻す。
+
+## 守ること
+
+- マージしない。Issue を閉じない
+- 変更は受け入れ条件の範囲に絞る。「やらないこと」に書かれたことや、頼まれていないリファクタリングには触れない
+- `CLAUDE.md` の決め事（コミットメッセージの書式、`#` の private メンバーなど）に従う
+- `vendor/` と `posts/` は編集しない
+- `.github/workflows/` と `.claude/` は、Issue が明示的に求めない限り変更しない
+- 作業ブランチ以外（特に `main`）へ push しない。force push しない
+
+## 手順
+
+### 1. Issue を読む
+
+- `gh issue view $ARGUMENTS --comments` で本文とコメントをすべて読む
+  - コメントで受け入れ条件や方針が更新されていれば、そちらを優先する
+- `docs/spec.md` のうち、Issue に関係する節を読む（見出しは Grep ツールで `^#` を探して確かめる）
+- `CLAUDE.md` の「E2E テストの選び方」「注意点」「決め事」を確かめる
+- 関係するコードと既存のテスト（`test/*.spec.ts`）を読む
+
+### 2. 実装に進めるか判断する
+
+次のどれかに当たる場合は、実装しない（手順 2a へ）。
+
+- 「未決事項」が「なし」以外で、実装に関わるものが残っている
+- 受け入れ条件が曖昧で、実装の解釈が複数に割れ、どれを選ぶかで挙動が大きく変わる
+- Issue の内容が `docs/spec.md` と矛盾していて、どちらに従うべきか決められない
+- 1 つの PR に収まらない大きさである
+- 同じ Issue の PR（ブランチ `factory/issue-$ARGUMENTS`）がすでに開いている
+  （`gh pr list --head factory/issue-$ARGUMENTS --state open` で確かめる）
+
+軽い迷い（後から戻せる選択。名前の付け方、細かい表示の文言、内部の構造など）は、
+Issue の「仮定してよいこと」に沿って妥当な仮定を置いて進める。置いた仮定はすべて控えておき、PR 本文に書く。
+
+#### 2a. 人に戻す
+
+1. Issue にコメントする。本文は `/tmp/` の下のファイルに書き、`gh issue comment $ARGUMENTS --body-file <ファイル>` で送る。次の形で書く
+
+   ```markdown
+   ファクトリーの実装タスクです。次の点が決まっていないため、実装を止めました。
+
+   ## 質問 1: <何が決まっていないか>
+
+   選択肢:
+   - A: <内容> — 影響: <挙動・範囲・テストへの影響>
+   - B: <内容> — 影響: <…>
+
+   推奨: <A か B と理由。判断材料が足りなければ「なし」>
+
+   決まったら、Issue 本文かコメントに書いて、`factory:implement` ラベルを付け直してください。
+   ```
+
+2. ラベルを付け替える: `gh issue edit $ARGUMENTS --add-label needs-human --remove-label factory:implement`
+3. ここで終了する。ブランチも PR も作らない
+
+### 3. 実装する
+
+1. 依存を入れる: `npm ci --force --ignore-scripts`
+   - Linux では macOS 専用の依存とネイティブモジュールのスクリプトを動かせないため、この形で入れる（`ci.yml` と同じ）
+2. ブランチを作る: `git switch -c factory/issue-$ARGUMENTS`
+3. 受け入れ条件を 1 つずつ満たすように実装する
+4. アプリの挙動を変える場合は、E2E テスト（`test/*.spec.ts`）を追加・更新する
+   - どのテストを足すかは Issue の「検証方法」と `CLAUDE.md` の表に従う
+   - この環境（Ubuntu）では Electron の E2E は回せない。テストは書くが実行はしない
+5. 次の 3 つを回し、すべて通るまで直す
+   - `npm run typecheck`
+   - `npm run lint`（自動で直せるものは `npm run lint:fix`）
+   - `npm run build`
+
+### 4. コミットして PR を作る
+
+1. 変更したファイルだけを `git add <パス>` で加える（`git add -A` や `git add .` は使わない）。`git status` で余計なファイルが入っていないか確かめる
+2. `.gitmessage.txt` の書式でコミットする（先頭に絵文字、件名と本文の間は空行）。件名は日本語で、何をしたかを書く
+3. `git push -u origin factory/issue-$ARGUMENTS`
+4. PR 本文を `/tmp/` の下のファイルに書き（作業ツリーに置くとコミットに紛れるため）、`gh pr create --draft --base main --head factory/issue-$ARGUMENTS --title "<件名>" --body-file <ファイル>` で作る。本文は次の形
+
+   ```markdown
+   ## 対応 Issue
+
+   Closes #$ARGUMENTS
+
+   ## 変更概要
+
+   <何を、なぜ変えたか。受け入れ条件ごとに、どう満たしたか>
+
+   ## 実行したテスト
+
+   - `npm run typecheck` / `npm run lint` / `npm run build`: 通過
+   - E2E: 未実行（ファクトリーは Ubuntu で動くため Electron の E2E を回せない）
+
+   ## 省いたテストと理由
+
+   - E2E: ファクトリーの実行環境では回せないため未実行。手元で回すテスト: <CLAUDE.md の表から選んだ `-g` の指定、または全件>
+   - 追加・更新した E2E: <テスト名。なければ「なし」とその理由>
+
+   ## ローカルで確かめること
+
+   <受け入れ条件から起こした、手元の Mac で `npm run dev` して行う操作の手順を、番号付きで具体的に書く。
+   何をすると、何が見えれば OK か。E2E で確かめられない OS のフォーカスの動きなどもここに書く>
+
+   ## 仮定したこと
+
+   <Issue に書かれておらず、自分で決めたこと。なければ「なし」>
+
+   ## ローカル確認の結果
+
+   - 手元で実行したテスト: 未実行
+   - 操作で確かめた結果: 未確認
+   ```
+
+   - PR の末尾に `🤖 Generated with [Claude Code](https://claude.com/claude-code)` を付ける
+5. アプリの挙動を変える PR（`src/`、`index.html`、依存やビルドの設定などを変えたもの）には
+   `gh pr edit <PR番号> --add-label needs-local-check` でラベルを付ける
+
+### 5. Issue に戻す
+
+1. Issue に PR の URL をコメントする。仮定したことがあれば、その要約も添える
+2. `gh issue edit $ARGUMENTS --remove-label factory:implement`
+3. Issue は閉じない。PR もドラフトのまま、マージしない
+
+## 途中で止まったとき
+
+typecheck / lint / build がどうしても通らない、または実装の途中で手順 2 の条件に当たると分かった場合は、
+PR を作らず手順 2a と同じ形で Issue にコメントし（何を試して何が詰まったかも書く）、
+`needs-human` を付けて `factory:implement` を外す。
