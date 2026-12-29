@@ -37,11 +37,39 @@ macOS 13（Ventura）以降が必要です。Intel Mac 版と Windows 版は配�
 
 ## 開発
 
-Node.js の版は [mise.toml](mise.toml) に書いてあります。
+開発の手順は macOS（Apple Silicon）向けです。Node.js の版は [mise.toml](mise.toml) に書いてあり、mise で揃えます。
+
+1. mise を入れる（[mise 公式のインストール手順](https://mise.jdx.dev/getting-started.html)）
+2. リポジトリを clone して、そのディレクトリに入る
+
+   ```sh
+   git clone https://github.com/nakahashi/markit.git
+   cd markit
+   ```
+
+3. mise.toml に書いてある版の Node.js を入れる
+
+   ```sh
+   mise install
+   ```
+
+4. 依存を入れる
+
+   ```sh
+   npm install
+   ```
+
+5. 開発用の付箋で起動する
+
+   ```sh
+   npm run dev
+   ```
+
+`npm run dev` は開発用の付箋（`dev-data/`、初回に自動で作られる）を使い、`posts/` には触れません。
+
+そのほかのコマンドです。
 
 ```sh
-npm install
-npm run dev     # 開発用の付箋（dev-data/）で起動する
 npm test        # 型チェック・lint・ビルド・E2E テスト
 npm run dist    # 配布用の dmg を lib/ に作る（macOS のみ）
 ```
