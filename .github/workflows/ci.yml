@@ -1,0 +1,108 @@
+# PR と main への push で、typecheck・lint・build・E2E を全件回す
+# マージの関門にするので、テストは減らさず、ジョブの並列化とキャッシュで待ち時間を削る
+name: ci
+
+# パスフィルタは付けない。required check にしたとき、スキップされて待ち続ける状態を避けるため
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+# 同じ PR の古い実行は取り消す。main への push は 1 回ずつ別のグループにして、取り消しも待ちの置き換えも起きないようにする
+concurrency:
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Electron を起動しないチェック。macOS ランナーを使わずに済むものはここで回す
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      # このジョブでは Electron を起動しないので、本体のダウンロードを省く
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # mise.toml の Node を使う
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # キャッシュは CI だけで使う。配布物を作る release.yml には入れない
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
+
+      - run: npm ci
+
+      - run: npm run typecheck
+
+      - run: npm run lint
+
+      - run: npm run build
+
+  # Electron の E2E は macOS 前提。4 台に分けて全件を回す
+  # macOS ランナーの同時実行の上限に当たらないよう、シャードは 4 つまでにする
+  e2e:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      # 1 つ落ちても他のシャードは最後まで回して、落ちたテストを一度に分かるようにする
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # npm ci が落とす Electron 本体も一緒にキャッシュする
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.npm
+            ~/Library/Caches/electron
+          key: ${{ runner.os }}-npm-electron-${{ hashFiles('package-lock.json') }}
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # テストの大半が app.spec.ts にあるので、ファイル単位ではなくテスト単位でシャードに分ける
+      # 各テストはアプリを別々に起動するので、順番に依存しない。1 台の中では設定どおり 1 つずつ回す
+      - run: npx playwright test --fully-parallel --shard=${{ matrix.shard }}/4
+
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.shard }}
+          path: test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # required check に指定する名前を 1 つにするための集約ジョブ
+  # check と e2e の全シャードが成功したときだけ成功する。スキップや取り消しも失敗として扱う
+  ci-passed:
+    if: always()
+    needs: [check, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          CHECK_RESULT: ${{ needs.check.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "check: $CHECK_RESULT, e2e: $E2E_RESULT"
+          test "$CHECK_RESULT" = success && test "$E2E_RESULT" = success

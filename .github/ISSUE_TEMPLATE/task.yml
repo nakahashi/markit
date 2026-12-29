@@ -1,0 +1,68 @@
+name: タスク
+description: 実装してほしいことを、受け入れ条件と判断の境界を付けて書く
+body:
+  - type: markdown
+    attributes:
+      value: |
+        手元の Claude Code で `/draft-issue <アイデア>` を使うと、聞き取りながらこの形で書けます。
+        バグ報告だけなら、テンプレートを使わずに空の Issue で送っても構いません。
+
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景
+      description: なぜやるのか、今どう困っているか
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 受け入れ条件
+      description: |
+        これを満たしたら完了、と判断できる条件をチェックリストで書く。
+        テストかローカル確認で確かめられる書き方にする（「使いやすく」のような書き方は避ける）
+      value: |
+        - [ ]
+    validations:
+      required: true
+
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: やらないこと
+      description: 今回の範囲に含めないこと
+    validations:
+      required: false
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: 検証方法
+      description: どのテストを足すか、どのテストを回すか
+    validations:
+      required: false
+
+  - type: textarea
+    id: local-check
+    attributes:
+      label: ローカルで確かめること
+      description: 手元の Mac で `npm run dev` して行う操作の手順。E2E では確かめられないこと（OS のフォーカスの動きなど）
+    validations:
+      required: false
+
+  - type: textarea
+    id: open-questions
+    attributes:
+      label: 未決事項
+      description: まだ決まっておらず、実装する人が迷ったら聞くべきこと。なければ「なし」
+    validations:
+      required: false
+
+  - type: textarea
+    id: assumptions
+    attributes:
+      label: 仮定してよいこと
+      description: 実装する人が聞かずに自分で決めてよい範囲。決めた内容は PR の本文に書く
+    validations:
+      required: false
