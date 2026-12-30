@@ -1,0 +1,40 @@
+# 依存パッケージの版が変わる PR で、公開から 7 日（.npmrc の min-release-age）たっているかを確かめる
+# npm ci は min-release-age を見ず、Dependabot のセキュリティ更新も公開直後の版を出してくるため
+# 必須チェックにはしない。急ぐ修正は、赤いままでも人が判断してマージできるようにする（docs/security.md の 3 章）
+# 日がたっても結果は自動では変わらない。表示された日時を過ぎたらマージしてよい。緑にしたいときは Re-run する
+name: release-age
+
+on:
+  pull_request:
+    paths:
+      - package-lock.json
+      - .github/workflows/release-age.yml
+      - .github/scripts/release-age.mjs
+
+permissions: {}
+
+concurrency:
+  group: release-age-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release-age:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # PR をマージした結果のコミットと、その親（マージ先）を取る
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # mise.toml の Node を使う
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      # npm ci はしない。入れる前に確かめるためで、依存パッケージのコードも動かさない
+      - name: Check release age
+        run: |
+          git show HEAD^1:package-lock.json > "$RUNNER_TEMP/base-lock.json"
+          node .github/scripts/release-age.mjs "$RUNNER_TEMP/base-lock.json" package-lock.json
