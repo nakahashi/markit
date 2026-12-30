@@ -19,7 +19,7 @@
 | ドキュメント、`site/`、CI（`.github/`）だけ | なし（コミットの前も不要） |
 
 - 「配布物の作成・型・lint だけに使う依存」は、`@electron/packager`・`@electron/fuses`・`appdmg`・`@types/*`・`oxlint` 系と、それらだけが使う間接的な依存（例: `minimatch`）
-  - マージの条件は、CI（`ci-passed`）の成功と、公開から 7 日たっていること（`docs/security.md`）。E2E と `npm run dist` は、リリースのときに `release.yml` が回す
+  - マージの条件は、CI（`ci-passed`）の成功と、公開から 7 日たっていること（`docs/security.md`）。日数は CI の `release-age` で確かめる。赤くても、表示された日時を過ぎていればよい。E2E と `npm run dist` は、リリースのときに `release.yml` が回す
   - アプリに入るもの（`react` など）、Electron、ビルド結果やテストを左右するもの（`vite`・`electron-vite`・`sass`・`@playwright/test` など）は含めない。これまでどおり全件
 - 複数の行に当てはまるときは、合わせて実行する。表にない場所や、迷うときは全件
 - 実行したテスト、省いたテストとその理由を報告する
