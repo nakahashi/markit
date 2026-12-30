@@ -1,0 +1,72 @@
+# Issue や PR へのコメントを受けて、ファクトリーの処理を 1 つだけ選んで動かす入口
+# - Issue に /implement … 実装してドラフト PR を作る（factory-implement.yml）
+# - ファクトリーの PR に /fix … 指摘を直して push する（factory-fix.yml）
+# - Issue や PR に @claude を含むコメント … 返事だけをする。コードは変えない（factory-chat.yml）
+# 入口を 1 つにするのは、処理ごとにコメントを受けると、1 件のコメントで関係のない skipped の実行が Actions の一覧に並ぶため
+# どれにも当てはまらないコメントでも、この実行だけは skipped で残る（on ではコメントの中身や書いた人で絞れない）
+name: factory
+
+run-name: >-
+  ${{ github.event.sender.login != github.repository_owner && '対象外'
+  || startsWith(github.event.comment.body, '/implement') && !github.event.pull_request && !github.event.issue.pull_request && '/implement'
+  || startsWith(github.event.comment.body, '/fix') && (github.event.pull_request || github.event.issue.pull_request) && '/fix'
+  || contains(github.event.comment.body, '@claude') && !startsWith(github.event.comment.body, '/implement') && !startsWith(github.event.comment.body, '/fix') && '@claude'
+  || '対象外' }}
+  #${{ github.event.issue.number || github.event.pull_request.number }} ${{ github.event.issue.title || github.event.pull_request.title }}
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions: {}
+
+# 公開リポジトリなので、どの処理も、リポジトリのオーナー本人が書いたときだけ動かす
+# permissions は呼び出し先が使える上限。処理ごとに必要なものだけを渡す
+jobs:
+  # issue_comment は PR へのコメントでも起きるので、Issue へのものだけに絞る
+  implement:
+    if: >-
+      github.event.sender.login == github.repository_owner
+      && github.event_name == 'issue_comment'
+      && !github.event.issue.pull_request
+      && startsWith(github.event.comment.body, '/implement')
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    uses: ./.github/workflows/factory-implement.yml
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  fix:
+    if: >-
+      github.event.sender.login == github.repository_owner
+      && (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request)
+      && startsWith(github.event.comment.body, '/fix')
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      id-token: write
+    uses: ./.github/workflows/factory-fix.yml
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  # 会話ではコードを変えられないように、contents は読み取りだけを渡す
+  # /implement と /fix の補足に @claude と書いても、二重に動かないようにする
+  chat:
+    if: >-
+      github.event.sender.login == github.repository_owner
+      && contains(github.event.comment.body, '@claude')
+      && !startsWith(github.event.comment.body, '/implement')
+      && !startsWith(github.event.comment.body, '/fix')
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/factory-chat.yml
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

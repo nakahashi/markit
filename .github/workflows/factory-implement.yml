@@ -4,20 +4,17 @@
 # Ubuntu で動くので、回せるのは typecheck・lint・build まで。E2E は PR を手元で確かめるときに回す
 name: factory-implement
 
+# 入口の factory.yml から呼ばれる。起動の条件と、起動できる人の制限はそちらにある
 on:
-  issue_comment:
-    types: [created]
+  workflow_call:
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
 
 permissions: {}
 
 jobs:
   implement:
-    # 公開リポジトリなので、リポジトリのオーナー本人が Issue に書いたときだけ動かす
-    # issue_comment は PR へのコメントでも起きるので、Issue へのものだけに絞る
-    if: >-
-      github.event.sender.login == github.repository_owner
-      && startsWith(github.event.comment.body, '/implement')
-      && !github.event.issue.pull_request
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Claude GitHub App のトークンを OIDC で受け取るために id-token: write が要る
@@ -27,7 +24,6 @@ jobs:
       pull-requests: write
       id-token: write
     # 同じ Issue の二重実行を防ぐ。実行中のものは取り消さず、終わるまで待たせる
-    # ジョブに置くのは、条件に合わないコメントでスキップされる実行を同じグループに入れないため
     concurrency:
       group: factory-implement-${{ github.event.issue.number }}
       cancel-in-progress: false
@@ -94,7 +90,7 @@ jobs:
       # 許可リストを厳密に効かせるため acceptEdits にする（既定の auto では、リストにないコマンドも安全レビューを通れば動く）
       # ファイルの読み書きは作業ツリー（./ は作業ディレクトリからの相対）と /tmp（// は絶対パス）だけにする
       # git push は、この Issue のブランチへの push だけを完全一致で許す。refspec（:main）や push 先の並べ書きは一致しない
-      # gh は Issue と PR の読み書きに必要なものだけを許す。gh pr merge や gh issue close は許さない
+      # gh は Issue と PR の読み書きに必要なものだけを許す。Issue へのコメントは次のステップで投稿するので許さない。gh pr merge や gh issue close は許さない
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -109,8 +105,28 @@ jobs:
             "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
             "Bash(git switch -c factory/issue-*),Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
             "Bash(git push -u origin factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }})"
-            "Bash(gh issue view *),Bash(gh issue comment *),Bash(gh issue edit *)"
+            "Bash(gh issue view *),Bash(gh issue edit *)"
             "Bash(gh pr list *),Bash(gh pr view *),Bash(gh pr create *),Bash(gh pr edit *)"
+
+      # Claude が書いた報告や質問を投稿する。Claude には投稿させず、ここで github.token を使って投稿する
+      # github.token の投稿はワークフローを起動しないので、コメントのたびに関係のない実行が一覧に増えない
+      # 質問で止まったときもジョブは成功になるので、気付けるように、オーナー宛てのメンションを付け、実行結果の画面にも同じ内容を出す
+      # Claude のステップが失敗しても、書き終えた報告があれば投稿する
+      - name: Post comment
+        if: ${{ !cancelled() }}
+        env:
+          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if [ -s /tmp/factory-implement/reply.md ]; then
+            { printf '@%s\n\n' "$OWNER"; cat /tmp/factory-implement/reply.md; } > "$RUNNER_TEMP/comment.md"
+            cat /tmp/factory-implement/reply.md >> "$GITHUB_STEP_SUMMARY"
+            gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" --jq '.html_url'
+          else
+            echo "::warning::Claude が報告のコメントを書いていません"
+          fi
 
       # Claude が PR も質問も作らずに終わったときに、緑で終わらせない
       # 結果は「PR を作った」「質問して人に戻した（needs-human）」のどちらかで、どちらもなければ失敗にする
@@ -135,17 +151,16 @@ jobs:
           labeled=$(gh api --paginate "repos/$REPO/issues/$ISSUE_NUMBER/events" \
             | jq -s --arg since "$STARTED_AT" \
               '[add[] | select(.event == "labeled" and .label.name == "needs-human" and .created_at >= $since)] | length')
-          if grep -qx 'needs-human' <<< "$labels" && [ "$labeled" -gt 0 ]; then
+          if grep -qx 'needs-human' <<< "$labels" && [ "$labeled" -gt 0 ] && [ -s /tmp/factory-implement/reply.md ]; then
             echo "質問をコメントして人に戻しました（needs-human）: https://github.com/$REPO/issues/$ISSUE_NUMBER"
             exit 0
           fi
 
-          echo "::error::Issue #$ISSUE_NUMBER について、ブランチ factory/issue-$ISSUE_NUMBER の開いている PR がなく、この実行の間に needs-human ラベルも付いていません。Claude が PR も質問も作らずに終わりました"
+          echo "::error::Issue #$ISSUE_NUMBER について、ブランチ factory/issue-$ISSUE_NUMBER の開いている PR がなく、この実行の間に needs-human ラベルと質問のコメントも揃っていません。Claude が PR も質問も作らずに終わりました"
           exit 1
 
   # 失敗・時間切れ・中断のどれでも、 Issue にコメントして知らせる
   # 別のジョブにするのは、時間切れや中断では元のジョブの続きのステップが動かないことがあるため
-  # 条件に合わないコメントで元のジョブがスキップされたときは動かない
   notify-failure:
     needs: implement
     if: always() && (needs.implement.result == 'failure' || needs.implement.result == 'cancelled')

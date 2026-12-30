@@ -3,22 +3,17 @@
 # Ubuntu で動くので、回せるのは typecheck・lint・build まで。E2E は PR を手元で確かめるときに回す
 name: factory-fix
 
+# 入口の factory.yml から呼ばれる。起動の条件と、起動できる人の制限はそちらにある
 on:
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
+  workflow_call:
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
 
 permissions: {}
 
 jobs:
   fix:
-    # 公開リポジトリなので、リポジトリのオーナー本人が PR に /fix と書いたときだけ動かす
-    # issue_comment は Issue へのコメントでも起きるので、PR へのものだけに絞る
-    if: >-
-      github.event.sender.login == github.repository_owner
-      && startsWith(github.event.comment.body, '/fix')
-      && (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Claude GitHub App のトークンを OIDC で受け取るために id-token: write が要る
@@ -28,7 +23,6 @@ jobs:
       pull-requests: write
       id-token: write
     # 同じ PR の二重実行を防ぐ。実行中のものは取り消さず、終わるまで待たせる
-    # ジョブに置くのは、条件に合わないコメントでスキップされる実行を同じグループに入れないため
     concurrency:
       group: factory-fix-${{ github.event.issue.number || github.event.pull_request.number }}
       cancel-in-progress: false
@@ -140,7 +134,7 @@ jobs:
       # 許可リストは factory-implement.yml に揃える。違いは次のとおり
       # - ブランチは checkout 済みなので git switch -c は許さない。push もこの PR のブランチへだけ（-u なし。完全一致。
       #   ブランチ名は Resolve PR で factory/issue-<番号> と確かめてある）
-      # - PR へのコメントのために gh pr comment、差分を見るために gh pr diff を足す。gh pr create は許さない
+      # - 差分を見るために gh pr diff を足す。gh pr create は許さない。PR へのコメントは次のステップで投稿する
       # gh pr merge や gh pr close、gh issue close は許さない
       # --setting-sources user で、リポジトリの .claude/settings.json（ask に git push がある）を読ませず、settings で渡したものだけを効かせる
       #   こうするとリポジトリのスキルと CLAUDE.md も自動では読まれないので、/fix-pr とは書かず、ファイルを読むように頼む
@@ -166,7 +160,27 @@ jobs:
             "Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
             "Bash(git push origin ${{ steps.pr.outputs.head_ref }})"
             "Bash(gh issue view *)"
-            "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr comment *),Bash(gh pr edit *)"
+            "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr edit *)"
+
+      # Claude が書いた報告や質問を投稿する。Claude には投稿させず、ここで github.token を使って投稿する
+      # github.token の投稿はワークフローを起動しないので、コメントのたびに関係のない実行が一覧に増えない
+      # 質問で止まったときもジョブは成功になるので、気付けるように、オーナー宛てのメンションを付け、実行結果の画面にも同じ内容を出す
+      # Claude のステップが失敗しても、書き終えた報告があれば投稿する
+      - name: Post comment
+        if: ${{ !cancelled() }}
+        env:
+          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          if [ -s /tmp/factory-fix/reply.md ]; then
+            { printf '@%s\n\n' "$OWNER"; cat /tmp/factory-fix/reply.md; } > "$RUNNER_TEMP/comment.md"
+            cat /tmp/factory-fix/reply.md >> "$GITHUB_STEP_SUMMARY"
+            gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/comment.md" --jq '.html_url'
+          else
+            echo "::warning::Claude が報告のコメントを書いていません"
+          fi
 
       # Claude が push も質問もせずに終わったときに、緑で終わらせない
       # 結果は「head が進んだ（push した）」「質問して人に戻した（needs-human）」のどちらかで、どちらもなければ失敗にする
@@ -192,17 +206,16 @@ jobs:
           labeled=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/events" \
             | jq -s --arg since "$STARTED_AT" \
               '[add[] | select(.event == "labeled" and .label.name == "needs-human" and .created_at >= $since)] | length')
-          if grep -qx 'needs-human' <<< "$labels" && [ "$labeled" -gt 0 ]; then
+          if grep -qx 'needs-human' <<< "$labels" && [ "$labeled" -gt 0 ] && [ -s /tmp/factory-fix/reply.md ]; then
             echo "質問をコメントして人に戻しました（needs-human）: https://github.com/$REPO/pull/$PR_NUMBER"
             exit 0
           fi
 
-          echo "::error::PR #$PR_NUMBER の head は実行前（${BEFORE_SHA:0:7}）から変わっておらず、この実行の間に needs-human ラベルも付いていません。Claude が push も質問もせずに終わりました"
+          echo "::error::PR #$PR_NUMBER の head は実行前（${BEFORE_SHA:0:7}）から変わっておらず、この実行の間に needs-human ラベルと質問のコメントも揃っていません。Claude が push も質問もせずに終わりました"
           exit 1
 
   # 失敗・時間切れ・中断のどれでも、 PR にコメントして知らせる
   # 別のジョブにするのは、時間切れや中断では元のジョブの続きのステップが動かないことがあるため
-  # 条件に合わないコメントで元のジョブがスキップされたときは動かない
   notify-failure:
     needs: fix
     if: always() && (needs.fix.result == 'failure' || needs.fix.result == 'cancelled')

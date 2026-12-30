@@ -3,23 +3,17 @@
 # 手順は .claude/skills/factory-chat/SKILL.md
 name: factory-chat
 
+# 入口の factory.yml から呼ばれる。起動の条件と、起動できる人の制限はそちらにある
 on:
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
+  workflow_call:
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
 
 permissions: {}
 
 jobs:
   chat:
-    # 公開リポジトリなので、リポジトリのオーナー本人が書いたときだけ動かす
-    # /implement と /fix の補足に @claude と書いても、二重に動かないようにする
-    if: >-
-      github.event.sender.login == github.repository_owner
-      && contains(github.event.comment.body, '@claude')
-      && !startsWith(github.event.comment.body, '/implement')
-      && !startsWith(github.event.comment.body, '/fix')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # contents は読むだけ。下のアクションにもこのジョブのトークンを渡すので、Claude はコードを push できない
@@ -94,7 +88,6 @@ jobs:
 
   # 失敗・時間切れ・中断のどれでも、 Issue や PR にコメントして知らせる
   # 別のジョブにするのは、時間切れや中断では元のジョブの続きのステップが動かないことがあるため
-  # 条件に合わないコメントで元のジョブがスキップされたときは動かない
   notify-failure:
     needs: chat
     if: always() && (needs.chat.result == 'failure' || needs.chat.result == 'cancelled')
