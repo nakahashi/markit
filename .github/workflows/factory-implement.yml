@@ -92,6 +92,7 @@ jobs:
       # git push は、この Issue のブランチへの push だけを完全一致で許す。refspec（:main）や push 先の並べ書きは一致しない
       # gh は Issue と PR の読み書きに必要なものだけを許す。Issue へのコメントは次のステップで投稿するので許さない。gh pr merge や gh issue close は許さない
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        id: claude
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: /implement-issue ${{ github.event.issue.number }}
@@ -158,6 +159,36 @@ jobs:
 
           echo "::error::Issue #$ISSUE_NUMBER について、ブランチ factory/issue-$ISSUE_NUMBER の開いている PR がなく、この実行の間に needs-human ラベルと質問のコメントも揃っていません。Claude が PR も質問も作らずに終わりました"
           exit 1
+
+      # 失敗したときだけ、Claude が途中で終わった理由の手がかり（最後の発言と、拒否された操作）をログに出す
+      # 公開リポジトリのログは誰でも読めるので、ツールの実行結果まで出る show_full_output は使わない
+      # - 拒否された操作は、コマンドかパスだけを出す。書き込もうとしたファイルの中身などは出さない
+      # - 登録済みの秘密情報は GitHub が伏せる。念のため、トークンの形の文字列もここで伏せる
+      # - Issue の文章に由来する文字列がワークフローコマンド（::error:: など）として解釈されないように、出力の間は止める
+      - name: Show why Claude stopped
+        if: ${{ failure() && steps.claude.outputs.execution_file != '' }}
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          stop_token=$(openssl rand -hex 16)
+          echo "::stop-commands::$stop_token"
+          jq -r '
+            def redact: gsub("(sk-ant-|gh[a-z]_|github_pat_)[A-Za-z0-9_.-]+"; "[伏せ字]");
+            def clip($n): if length > $n then .[:$n] + "…（以下略）" else . end;
+            (map(select(.type == "result")) | last // {}) as $r
+            | ($r.permission_denials // []) as $denials
+            | ([.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last) as $last_text
+            | "終わり方: \($r.subtype // "結果なし")（\($r.num_turns // "?") ターン）",
+              "",
+              "拒否された操作: \($denials | length) 件",
+              ($denials[]
+                | (.tool_input | .command? // .file_path? // .path? // .pattern? // "（入力は省略）") as $input
+                | "- \(.tool_name): \($input | tostring | redact | clip(500) | @json)"),
+              "",
+              "Claude の最後の発言:",
+              ($r.result // $last_text // "（なし）" | redact | clip(4000))
+          ' "$EXECUTION_FILE" || echo "実行の記録を読めませんでした"
+          echo "::$stop_token::"
 
   # 失敗・時間切れ・中断のどれでも、 Issue にコメントして知らせる
   # 別のジョブにするのは、時間切れや中断では元のジョブの続きのステップが動かないことがあるため
