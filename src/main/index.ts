@@ -311,6 +311,13 @@ function watchFolder() {
       updateMenuSoon();
     }
   });
+  // 監視の準備が終わる前に増えたファイルは、イベントが届かないことがあるので、終わったら見直す
+  watcher.on('ready', () => {
+    if (postManager.folder === folder) {
+      postManager.refreshAll();
+      updateMenuSoon();
+    }
+  });
 }
 
 // まとめて変更されたときに何度も作り直さないよう、少し待ってからメニューを作り直す
