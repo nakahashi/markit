@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {Readable, Writable} from 'node:stream';
 import electronPath from 'electron';
@@ -1037,6 +1038,52 @@ test.describe('付箋に入れる画像', () => {
       await expect.poll(async () => (await shownDialogs(app)).length).toBe(1);
       expect((await shownDialogs(app))[0].detail).toContain('note.md');
       expect(images(postsDir)).toHaveLength(7);
+    });
+
+    // archive/ をフォルダへのリンクにして、アーカイブした付箋を別の場所に置く
+    const linkArchive = (dir: string) => {
+      const target = fs.mkdtempSync(path.join(os.tmpdir(), 'markit-archive-'));
+      fs.renameSync(path.join(dir, 'archive'), path.join(target, 'real'));
+      fs.symlinkSync(path.join(target, 'real'), path.join(dir, 'archive'));
+      return path.join(target, 'real');
+    };
+
+    test('archive/ がフォルダへのリンクでも、リンク先の付箋で使っている画像は残すこと', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      linkArchive(postsDir);
+      await stubDialog(app, '削除');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(2);
+      expect((await shownDialogs(app))[0].message).toContain('3 枚');
+      expect(images(postsDir)).toEqual([image(1), image(2), image(3), 'own.png']);
+    });
+
+    test('archive/ がリンクで、リンク先に読めないファイルがあるときは、何も消さずにそのファイル名を知らせること', async ({app, post: _post, postsDir}) => {
+      test.skip(process.platform === 'win32', 'chmod でファイルを読めなくできないため');
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      const real = linkArchive(postsDir);
+      fs.chmodSync(path.join(real, '2026-12-28_103000_old.md'), 0);
+      await stubDialog(app, 'OK');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(1);
+      expect((await shownDialogs(app))[0].detail).toContain('2026-12-28_103000_old.md');
+      expect(images(postsDir)).toHaveLength(7);
+    });
+
+    test('archive/ が付箋フォルダ自身へのリンクのような循環でも、調べ終わること', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      fs.rmSync(path.join(postsDir, 'archive'), {recursive: true});
+      fs.symlinkSync(postsDir, path.join(postsDir, 'archive'));
+      await stubDialog(app, '削除');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(2);
+      expect(images(postsDir)).toEqual([image(1), image(3), 'own.png']);
     });
   });
 
