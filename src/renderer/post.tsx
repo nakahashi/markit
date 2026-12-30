@@ -91,6 +91,8 @@ class Post extends React.Component<PostProps, PostViewState> {
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
     const {content, autoResize, fileName, markdown, text} = await markit.init();
+    // タスクバーなどに出るウィンドウの名前
+    document.title = fileName ?? 'markit';
     this.setState({ content, autoResize, fileName, markdown, text });
     markit.onContentChanged(this.handleFileUpdate);
 

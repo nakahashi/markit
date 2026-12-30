@@ -89,6 +89,16 @@ export default class PostManager {
   #unopenable = new Map<string, UnopenableReason>();
   #stopped = false;
 
+  // 開いている付箋をすべて、ほかのアプリのウィンドウより前に出す
+  showAll() {
+    for (const window of windows) {
+      if (window.isMinimized()) {
+        window.restore();
+      }
+      window.show();
+    }
+  }
+
   // firstRun は初めての起動か。付箋フォルダが空なら、使い方の付箋を作る
   start(status: AppStatus, firstRun: boolean) {
     const all = new Map<string, Instance>();
