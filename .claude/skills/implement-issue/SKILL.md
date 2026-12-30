@@ -18,6 +18,10 @@ argument-hint: "<Issue番号>"
 - `vendor/` と `posts/` は編集しない
 - `.github/workflows/` と `.claude/` は、Issue が明示的に求めない限り変更しない
 - 作業ブランチ以外（特に `main`）へ push しない。force push しない
+- コマンドは許可リストにあるものしか動かず、承認する人もいない。1 回に 1 つだけ、この手順に書かれた形のまま実行する
+  - `cd ...;`、`&&`、パイプ、ヒアドキュメントでつなげない。作業ディレクトリは最初からリポジトリの直下
+  - ファイルの編集は Edit / Write ツールでする（`python3` や `cat >` は拒否される）
+  - 拒否されたら、手順に書かれた形に直してやり直す。それでも進めないときは、黙って終わらず「途中で止まったとき」に従う
 
 ## 手順
 
@@ -89,7 +93,8 @@ Issue の「仮定してよいこと」に沿って妥当な仮定を置いて�
 
 1. 変更したファイルだけを `git add <パス>` で加える（`git add -A` や `git add .` は使わない）。`git status` で余計なファイルが入っていないか確かめる
 2. `.gitmessage.txt` の書式でコミットする（先頭に絵文字、件名と本文の間は空行）。件名は日本語で、何をしたかを書く
-3. `git push -u origin factory/issue-$ARGUMENTS`
+   - メッセージは Write ツールで `/tmp/commit-message.txt` に書き、`git commit -F /tmp/commit-message.txt` でコミットする
+3. `git push -u origin factory/issue-$ARGUMENTS`（許可は完全一致なので、オプションを足さず、ほかのコマンドとつなげず、このまま実行する）
 4. PR 本文を `/tmp/` の下のファイルに書き（作業ツリーに置くとコミットに紛れるため）、`gh pr create --draft --base main --head factory/issue-$ARGUMENTS --title "<件名>" --body-file <ファイル>` で作る。本文は次の形
 
    ```markdown
@@ -138,6 +143,6 @@ Issue の「仮定してよいこと」に沿って妥当な仮定を置いて�
 
 ## 途中で止まったとき
 
-typecheck / lint / build がどうしても通らない、または実装の途中で手順 2 の条件に当たると分かった場合は、
+typecheck / lint / build がどうしても通らない、コマンドの拒否で push や PR の作成ができない、または実装の途中で手順 2 の条件に当たると分かった場合は、
 PR を作らず手順 2a と同じ形で Issue へのコメントを書き（何を試して何が詰まったかも書く）、
 `needs-human` を付ける（付いていれば付け直す）。

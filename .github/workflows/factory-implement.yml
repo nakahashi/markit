@@ -90,6 +90,7 @@ jobs:
       # 許可リストを厳密に効かせるため acceptEdits にする（既定の auto では、リストにないコマンドも安全レビューを通れば動く）
       # ファイルの読み書きは作業ツリー（./ は作業ディレクトリからの相対）と /tmp（// は絶対パス）だけにする
       # git push は、この Issue のブランチへの push だけを完全一致で許す。refspec（:main）や push 先の並べ書きは一致しない
+      #   完全一致なので、-q が付くだけでも拒否される。Claude が付けることがあるので、-q 付きの形も並べておく
       # gh は Issue と PR の読み書きに必要なものだけを許す。Issue へのコメントは次のステップで投稿するので許さない。gh pr merge や gh issue close は許さない
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         id: claude
@@ -106,6 +107,7 @@ jobs:
             "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
             "Bash(git switch -c factory/issue-*),Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
             "Bash(git push -u origin factory/issue-${{ github.event.issue.number }}),Bash(git push origin factory/issue-${{ github.event.issue.number }})"
+            "Bash(git push -q -u origin factory/issue-${{ github.event.issue.number }}),Bash(git push -q origin factory/issue-${{ github.event.issue.number }})"
             "Bash(gh issue view *),Bash(gh issue edit *)"
             "Bash(gh pr list *),Bash(gh pr view *),Bash(gh pr create *),Bash(gh pr edit *)"
 

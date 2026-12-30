@@ -132,7 +132,7 @@ jobs:
               ]' .claude/settings.json > "$RUNNER_TEMP/factory-settings.json"
 
       # 許可リストは factory-implement.yml に揃える。違いは次のとおり
-      # - ブランチは checkout 済みなので git switch -c は許さない。push もこの PR のブランチへだけ（-u なし。完全一致。
+      # - ブランチは checkout 済みなので git switch -c は許さない。push もこの PR のブランチへだけ（-u なし。-q の有無だけを許す完全一致。
       #   ブランチ名は Resolve PR で factory/issue-<番号> と確かめてある）
       # - 差分を見るために gh pr diff を足す。gh pr create は許さない。PR へのコメントは次のステップで投稿する
       # gh pr merge や gh pr close、gh issue close は許さない
@@ -158,7 +158,7 @@ jobs:
             "Bash(npm ci --force --ignore-scripts),Bash(npm run typecheck),Bash(npm run lint),Bash(npm run lint:fix),Bash(npm run build)"
             "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
             "Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
-            "Bash(git push origin ${{ steps.pr.outputs.head_ref }})"
+            "Bash(git push origin ${{ steps.pr.outputs.head_ref }}),Bash(git push -q origin ${{ steps.pr.outputs.head_ref }})"
             "Bash(gh issue view *)"
             "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr edit *)"
 
