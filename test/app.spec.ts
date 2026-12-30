@@ -398,13 +398,14 @@ test.describe('JavaScript のオブジェクトが元から持つ名前のファ
     const allSizes = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) =>
       BrowserWindow.getAllWindows().map((window) => window.getSize()));
 
-    const expected = [[310, 260], [310, 260], [310, 260], [310, 260]];
-
     let app = await launch();
     await expect.poll(() => windowCount(app)).toBe(4);
     await app.evaluate(({BrowserWindow}) =>
       BrowserWindow.getAllWindows().forEach((window) => window.setSize(310, 260)));
-    await expect.poll(() => allSizes(app)).toEqual(expected);
+    // 拡大率が 100% 以外の Windows では setSize() の時点で 1px ずれるので、閉じる前に測った値と比べる
+    await expect.poll(async () => (await allSizes(app))
+      .every(([w, h]) => Math.abs(w - 310) <= 3 && Math.abs(h - 260) <= 3)).toBe(true);
+    const expected = await allSizes(app);
     await app.close();
 
     app = await launch();
@@ -1632,6 +1633,9 @@ test.describe('状態の保存', () => {
     await first.evaluate(({BrowserWindow}, b) => {
       BrowserWindow.getAllWindows().forEach((w) => w.setBounds(b));
     }, bounds);
+    // 拡大率が 100% 以外の Windows では setBounds() の時点で 1px ずれるので、閉じる前に測った値と比べる
+    const measured = await first.evaluate(({BrowserWindow}) =>
+      BrowserWindow.getAllWindows().map((w) => w.getBounds()));
     await first.close();
 
     // 終了中に付箋を1枚消しておく
@@ -1640,7 +1644,7 @@ test.describe('状態の保存', () => {
     const second = await launch();
     await second.firstWindow();
     await expect.poll(() => second.evaluate(({BrowserWindow}) =>
-      BrowserWindow.getAllWindows().map((w) => w.getBounds()))).toEqual([bounds]);
+      BrowserWindow.getAllWindows().map((w) => w.getBounds()))).toEqual([measured[0]]);
     await second.close();
 
     const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));

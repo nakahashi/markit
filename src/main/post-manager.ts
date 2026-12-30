@@ -322,6 +322,19 @@ export default class PostManager {
       }
     });
 
+    // Windows で拡大率が 100% 以外のとき、渡した大きさと getBounds() が 1px 前後ずれ、
+    // 保存して開き直すたびに大きくなっていく。ずれを差し引いて合わせ直す
+    // （resize / move のハンドラーを付ける前に行う）
+    if (process.platform === 'win32' && bounds) {
+      const saved = {...window.getBounds(), ...bounds};
+      window.setBounds(saved);
+      const actual = window.getBounds();
+      window.setBounds({
+        x: saved.x * 2 - actual.x, y: saved.y * 2 - actual.y,
+        width: saved.width * 2 - actual.width, height: saved.height * 2 - actual.height
+      });
+    }
+
     windows.push(window);
 
     instance.path = fullPath;
