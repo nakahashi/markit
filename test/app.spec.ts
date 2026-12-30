@@ -1,6 +1,5 @@
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type {Readable, Writable} from 'node:stream';
 import electronPath from 'electron';
@@ -86,7 +85,8 @@ test.describe('付箋が無いとき', () => {
 
     app = await launch();
     await app.evaluate(({app: electronApp}) => electronApp.whenReady());
-    expect(await windowCount(app)).toBe(0);
+    // Windows のメニューのウィンドウは、読み込むまで URL が空で付箋と区別できないので、0 になるまで待つ
+    await expect.poll(() => windowCount(app)).toBe(0);
     expect(fs.readdirSync(postsDir)).toEqual(['archive']);
     await app.close();
   });
@@ -96,7 +96,8 @@ test.describe('付箋が無いとき', () => {
     fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({posts: {}}));
     const app = await launch();
     await app.evaluate(({app: electronApp}) => electronApp.whenReady());
-    expect(await windowCount(app)).toBe(0);
+    // Windows のメニューのウィンドウは、読み込むまで URL が空で付箋と区別できないので、0 になるまで待つ
+    await expect.poll(() => windowCount(app)).toBe(0);
     expect(fs.readdirSync(postsDir)).toEqual([]);
     await app.close();
   });
@@ -113,8 +114,8 @@ test.describe('付箋がないときのメニューのウィンドウ', () => {
       const postWindow = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().endsWith('/menu.html'))!;
       ipcMain.emit('archive-post', {sender: postWindow.webContents});
     });
-    // 最後の付箋を片付けると、最小化した状態で用意する
-    await expect.poll(() => menuWindowState(app)).toEqual({visible: true, minimized: true});
+    // 最後の付箋を片付けると、最小化した状態で用意する（最小化しているあいだ、isVisible() は false を返す）
+    await expect.poll(() => menuWindowState(app)).toEqual({visible: false, minimized: true});
     expect(await windowCount(app)).toBe(0);
     expect(fs.readdirSync(postsDir)).toContain('archive');
   });
@@ -1087,10 +1088,11 @@ test.describe('付箋に入れる画像', () => {
 
     // archive/ をフォルダへのリンクにして、アーカイブした付箋を別の場所に置く
     const linkArchive = (dir: string) => {
-      const target = fs.mkdtempSync(path.join(os.tmpdir(), 'markit-archive-'));
-      fs.renameSync(path.join(dir, 'archive'), path.join(target, 'real'));
-      fs.symlinkSync(path.join(target, 'real'), path.join(dir, 'archive'));
-      return path.join(target, 'real');
+      // 別のドライブへは rename で移せないので、一時フォルダではなくテストの出力先（アプリの隣）に置く
+      const real = path.resolve(dir, '../../archive-real');
+      fs.renameSync(path.join(dir, 'archive'), real);
+      fs.symlinkSync(real, path.join(dir, 'archive'));
+      return real;
     };
 
     test('archive/ がフォルダへのリンクでも、リンク先の付箋で使っている画像は残すこと', async ({app, post: _post, postsDir}) => {
