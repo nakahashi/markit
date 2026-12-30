@@ -4,7 +4,7 @@ macOS（Apple Silicon）版を GitHub Releases に置く手順です。Windows �
 
 GitHub の画面だけで進められます。使うワークフローは 2 つで、どちらも Actions の画面の Run workflow で起動します。起動できるのはオーナーだけです。
 
-- [release-prepare](https://github.com/nakahashi/markit/actions/workflows/release-prepare.yml): バージョンを上げ、リリースノートの下書きを置いたブランチを作る
+- [release-prepare](https://github.com/nakahashi/markit/actions/workflows/release-prepare.yml): バージョンを上げ、Claude がリリースノートを書いて、PR を作る
 - [release](https://github.com/nakahashi/markit/actions/workflows/release.yml): main をテスト・ビルドして公開する
 
 main は CI（`ci-passed`）を通った変更だけを受け付けるので、バージョンを上げる変更も PR で入れます。
@@ -21,22 +21,25 @@ main は CI（`ci-passed`）を通った変更だけを受け付けるので、�
 | `minor` | 0.1.1 → 0.2.0 | 機能の追加 |
 | `major` | 0.1.1 → 1.0.0 | 大きな区切り、互換性のない変更 |
 
-`release/v0.1.2` のようなブランチができます。`package.json`・`package-lock.json`・`docs/spec.md` のバージョンを書き換え、`docs/releases/v0.1.2.md` に下書きを置いたものです。
-実行結果の画面（Summary）に、次の手順へのリンクが出ます。
+数分で `🆙 v0.1.2` という PR ができます（実行結果の画面にもリンクが出ます）。中身は次の 2 つです。
 
-### 2. リリースノートを書いて、PR をマージする
+- `package.json`・`package-lock.json`・`docs/spec.md` のバージョンの書き換え
+- 前の版から後にマージした PR をもとに Claude が書いた、リリースノート `docs/releases/v0.1.2.md`
 
-1. Summary の「リリースノートを書く」を開き、下書きを仕上げて同じブランチにコミットします。
-   - ダウンロードする人に向けて、何が変わったか、更新のしかた、動作環境を書きます。
-   - 先頭のコメントに、前の版からのコミットの一覧があります。書き終えたらコメントごと消します。コメントや「（書く）」が残っていると CI が失敗します。
-   - 前のタグからの変更へのリンク（Full Changelog）は自動で付くので書きません。
-2. Summary の「PR を作る」から PR を作り、CI が通ったらマージします。
+### 2. リリースノートを確かめて、PR をマージする
+
+1. PR の Files changed でノートを読みます。直すところがあれば、PR の本文の「ここで編集」から直して、同じブランチにコミットします。
+   - 利用者に関係のない変更（CI、ドキュメント、配布していない Windows 版だけの変更など）はノートに載せず、PR の本文に並べます。載せたいものがないかを見ます。
+   - 前のタグからの変更へのリンク（Full Changelog）は公開のときに自動で付くので、ノートには書きません。
+2. CI が通ったらマージします。
+
+ノートの書き方は [.claude/skills/write-release-notes/SKILL.md](../.claude/skills/write-release-notes/SKILL.md) で決めています。毎回同じところを直すようなら、ここを直します。
 
 ### 3. 公開する
 
 [release](https://github.com/nakahashi/markit/actions/workflows/release.yml) の Run workflow を、ブランチは main のまま押します。次のことが順に行われ、成功するとリリースが**公開**されます（下書きにはならず、途中の確認もありません）。
 
-1. `check`: main で起動したこと、そのバージョンのタグがまだないこと、リリースノートが書き終わっていることを確かめる
+1. `check`: main で起動したこと、そのバージョンのタグがまだないこと、リリースノートがあることを確かめる
 2. `build`: macOS で `npm test`（型チェック・lint・ビルド・E2E 全件）を回し、`npm run dist` で `markit-mac-arm64.dmg` を作る。読み取りだけの権限で動く
 3. `release`: 起動したときの main のコミットにタグを作り、dmg を添付したリリースを公開する。書き込みの権限を持つのはこのジョブだけ
 
@@ -74,7 +77,8 @@ npx electron-fuses read --app lib/bin/markit-darwin-arm64/markit.app   # Fuses �
 
 ### 準備をやり直したい
 
-`release/v*` のブランチを GitHub の画面で消してから、release-prepare をもう一度起動します。
+PR を閉じ、`release/v*` のブランチを GitHub の画面で消してから、release-prepare をもう一度起動します。
+準備の途中で失敗したときも、ブランチが残っていれば消します。
 
 ### 公開したリリースを取り下げたい
 
