@@ -42,7 +42,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # 公開済みのバージョンや、リリースノートがない・下書きのままのバージョンは公開しない
+      # 公開済みのバージョンや、リリースノートがないバージョンは公開しない
       - name: Check version and release notes
         id: version
         run: |
@@ -55,10 +55,6 @@ jobs:
           fi
           if [ ! -s "$notes" ]; then
             echo "::error::リリースノート $notes がありません"
-            exit 1
-          fi
-          if grep -q -e '<!-- release-draft' -e '（書く' "$notes"; then
-            echo "::error::リリースノート $notes が下書きのままです"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"

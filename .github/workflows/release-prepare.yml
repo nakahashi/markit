@@ -1,6 +1,6 @@
-# 次のバージョンに上げて、リリースノートの下書きを置いたブランチ release/v* を作る
-# 手動（Actions の画面の Run workflow）でだけ起動する。PR を作ってマージするのは人がやる。公開は release.yml
-# 手順は docs/release.md
+# 次のバージョンに上げ、Claude がリリースノートを書いて、PR（ブランチは release/v*）を作る
+# 手動（Actions の画面の Run workflow）でだけ起動する。ノートを確かめて PR をマージするのは人がやる。公開は release.yml
+# 手順は docs/release.md、ノートの書き方は .claude/skills/write-release-notes/SKILL.md
 name: release-prepare
 
 on:
@@ -22,12 +22,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 書き込みの権限を持つので、npm ci やビルドなど、依存パッケージのコードはここで動かさない
+  # push と PR の作成は、Claude GitHub App のトークンでする。id-token: write はそれを OIDC で受け取るために要る
+  # GITHUB_TOKEN で作った PR では ci が動かず、ci-passed が付かないため
+  # npm ci やビルドなど、依存パッケージのコードはここで動かさない
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
+      pull-requests: read
+      id-token: write
     steps:
       # 公開リポジトリなので、オーナー本人が main で起動したときだけ進める
       - name: Check trigger
@@ -44,7 +48,7 @@ jobs:
             exit 1
           fi
 
-      # 前のタグからのコミットを下書きに並べるので、履歴とタグをすべて取る
+      # 前のタグからの変更を集めるので、履歴とタグをすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -66,67 +70,118 @@ jobs:
           version=$(jq -r .version package.json)
           sed -i -E "s/^(- 対象バージョン: )[^(（]+/\1$version/" docs/spec.md
 
-          # コメントの中のコミットの一覧は、ノートを書くときの材料。コメントが残っている間は CI が失敗する
-          {
-            echo '<!-- release-draft'
-            echo "$current からの変更は次のとおり。これを見て下の「（書く）」を埋め、使わない見出しとこのコメントを消す（消すまで CI は通らない）"
-            echo
-            git log --no-merges --reverse --format='- %s' "$current..HEAD" | sed 's/-->/→/g'
-            echo '-->'
-            cat <<'NOTES'
-          （書く: この版の要点を 1〜2 文で）
-
-          ## 新しい機能
-
-          - （書く）
-
-          ## 改善
-
-          - （書く）
-
-          ## 不具合の修正
-
-          - （書く）
-
-          ## 更新のしかた
-
-          「markit」メニューの「更新を確認...」を選びます。0.2.1 以前にはこのメニューがないので、markit を終了してから、下の Assets の `markit-mac-arm64.dmg` をダウンロードして開き、`markit` を「アプリケーション」フォルダへドラッグして置き換えます。付箋はそのまま残ります。
-
-          初回の起動がブロックされたら、「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押してください。
-
-          動作環境: Apple Silicon の Mac / macOS 13（Ventura）以降
-          NOTES
-          } > "docs/releases/v$version.md"
-          echo "tag=v$version" >> "$GITHUB_OUTPUT"
-
-      # 同じブランチがもうあるときは push が拒否されて止まる。書きかけのノートを上書きしない
-      - name: Push branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.bump.outputs.tag }}
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch -c "release/$TAG"
-          git add package.json package-lock.json docs/spec.md "docs/releases/$TAG.md"
-          git commit -m "🆙 $TAG"
-          gh auth setup-git
-          if ! git push origin "release/$TAG"; then
-            echo "::error::release/$TAG を push できませんでした。前に準備したブランチが残っていれば、それを使うか、消してからやり直してください"
+          # 前に準備したブランチが残っていたら、書きかけのノートを上書きしないように止める
+          existing=$(git ls-remote --heads origin "refs/heads/release/v$version")
+          if [ -n "$existing" ]; then
+            echo "::error::ブランチ release/v$version がもうあります。その PR を使うか、ブランチを消してからやり直してください"
             exit 1
           fi
 
-      # GITHUB_TOKEN で作った PR では ci が動かないので、PR は人がリンクから作る
-      - name: Show next steps
+          git switch -c "release/v$version"
+          git add package.json package-lock.json docs/spec.md
+          {
+            echo "previous=$current"
+            echo "tag=v$version"
+          } >> "$GITHUB_OUTPUT"
+
+      # ノートの材料と、コミットメッセージ・PR の本文を、Claude が読めるファイルに置く
+      - name: Collect changes
         env:
-          TAG: ${{ steps.bump.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          PREVIOUS: ${{ steps.bump.outputs.previous }}
+          TAG: ${{ steps.bump.outputs.tag }}
         run: |
-          title=$(jq -rn --arg t "🆙 $TAG" '$t | @uri')
+          dir=/tmp/release-prepare
+          mkdir -p "$dir"
+          git log --no-merges --reverse --format='%h %s' "$PREVIOUS..HEAD" > "$dir/commits.txt"
+          git diff "$PREVIOUS" HEAD -- src docs/spec.md > "$dir/app.diff"
+
+          # マージのコミットが前のタグより後にある PR だけを選ぶ
+          git rev-list "$PREVIOUS..HEAD" | jq -R . | jq -s . > "$RUNNER_TEMP/shas.json"
+          gh pr list -R "$REPO" --state merged --base main --limit 200 \
+            --json number,title,body,url,mergeCommit > "$RUNNER_TEMP/prs.json"
+          jq --slurpfile shas "$RUNNER_TEMP/shas.json" \
+            '($shas[0] | map({(.): true}) | add // {}) as $new
+              | map(select($new[.mergeCommit.oid // ""]) | del(.mergeCommit)) | sort_by(.number)' \
+            "$RUNNER_TEMP/prs.json" > "$dir/prs.json"
+          echo "PR $(jq length "$dir/prs.json") 件、コミット $(wc -l < "$dir/commits.txt") 件"
+
+          echo "🆙 $TAG" > "$dir/commit-message.txt"
+          cat > "$dir/pr-body.md" <<BODY
+          ## 対応 Issue
+
+          なし
+
+          ## 変更概要
+
+          $TAG のリリースの準備です。バージョンを上げ、$PREVIOUS からの変更をもとに Claude がリリースノートを書きました。
+
+          1. Files changed で \`docs/releases/$TAG.md\` を読み、直すところがあれば[ここで編集]($REPO_URL/edit/release/$TAG/docs/releases/$TAG.md)する
+          2. CI が通ったらマージする
+          3. [release]($REPO_URL/actions/workflows/release.yml) の Run workflow を押すと、テストが通ったときに公開される
+
+          ## ノートに載せなかった変更
+
+          <!-- omitted -->
+
+          ## 実行したテスト
+
+          なし（release が公開の前に macOS で全件を回す）
+
+          🤖 Generated with [Claude Code](https://claude.com/claude-code)
+          BODY
+
+      # 書けるのは、この版のノートと PR の本文だけ。それ以外は default モードなので拒否になる
+      # git と gh は、下のコマンドだけを引数まで完全一致で許す
+      # .git/ にはアクションがトークンを置くので、読んでノートに写すことがないように止める
+      # --setting-sources user は、git push を ask にしている .claude/settings.json と、lint を回す Stop フックを読ませないため
+      #   スキルも自動では読まれないので、ファイルを読むように頼む（factory-fix.yml と同じ）
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            .claude/skills/write-release-notes/SKILL.md を読み、手順のとおりに進めてください。
+            SKILL.md の <タグ> は ${{ steps.bump.outputs.tag }}、<前のタグ> は ${{ steps.bump.outputs.previous }} です。
+          claude_args: >-
+            --setting-sources user
+            --max-turns 60
+            --permission-mode default
+            --allowedTools
+            "Read(./**),Glob(./**),Grep(./**),Read(//tmp/release-prepare/**)"
+            "Edit(./docs/releases/${{ steps.bump.outputs.tag }}.md),Write(./docs/releases/${{ steps.bump.outputs.tag }}.md)"
+            "Edit(//tmp/release-prepare/pr-body.md),Write(//tmp/release-prepare/pr-body.md)"
+            "Bash(git add docs/releases/${{ steps.bump.outputs.tag }}.md)"
+            "Bash(git commit -F /tmp/release-prepare/commit-message.txt)"
+            "Bash(git push origin release/${{ steps.bump.outputs.tag }})"
+            "Bash(gh pr create --base main --head release/${{ steps.bump.outputs.tag }} --fill --body-file /tmp/release-prepare/pr-body.md)"
+            --disallowedTools
+            "Read(./.git/**)"
+
+      # Claude が PR を作らずに終わったときや、決めた 4 つ以外のファイルが変わったときに、緑で終わらせない
+      - name: Check result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          number=$(gh pr list -R "$REPO" --head "release/$TAG" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            echo "::error::release/$TAG の PR ができていません。ブランチ release/$TAG が残っていれば消してから、やり直してください"
+            exit 1
+          fi
+          files=$(gh api "repos/$REPO/pulls/$number/files" --jq '.[].filename' | LC_ALL=C sort)
+          expected=$(printf '%s\n' "docs/releases/$TAG.md" docs/spec.md package-lock.json package.json | LC_ALL=C sort)
+          if [ "$files" != "$expected" ]; then
+            echo "::error::PR #$number の変更が、想定した 4 つのファイルと違います。マージしないでください"
+            echo "$files"
+            exit 1
+          fi
           {
             echo "## $TAG の準備ができました"
             echo
-            echo "1. [リリースノートを書く]($REPO_URL/edit/release/$TAG/docs/releases/$TAG.md)（\`release/$TAG\` にそのままコミットする）"
-            echo "2. [PR を作る]($REPO_URL/compare/main...release/$TAG?expand=1&title=$title)。CI が通ったらマージする"
-            echo "3. [release を起動する]($REPO_URL/actions/workflows/release.yml)（Run workflow を押す）"
+            echo "1. [PR #$number]($REPO_URL/pull/$number) のリリースノートを確かめて、CI が通ったらマージする"
+            echo "2. [release を起動する]($REPO_URL/actions/workflows/release.yml)（Run workflow を押す）"
           } >> "$GITHUB_STEP_SUMMARY"

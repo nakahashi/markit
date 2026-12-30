@@ -29,14 +29,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # release-prepare.yml が作ったリリースノートの下書きを、書き終えないままマージしないようにする
-      - name: Check release notes
-        run: |
-          if grep -rl -e '<!-- release-draft' -e '（書く' docs/releases; then
-            echo "::error::リリースノートが下書きのままです。「（書く）」を埋め、先頭のコメントを消してください"
-            exit 1
-          fi
-
       # mise.toml の Node を使う
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
 
