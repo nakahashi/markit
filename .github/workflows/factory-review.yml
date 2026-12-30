@@ -1,0 +1,176 @@
+# ファクトリーの PR を、実装とは別の Claude がレビューして、コメントを 1 件残す（ファクトリーのレビュータスク）
+# PR が作られたときとドラフトを外したときに自動で動く。push のたびには動かさず、再レビューは PR に /review と書く
+# 手順は .claude/skills/review-pr/SKILL.md。コードもラベルも変えず、マージは人がやる
+name: factory-review
+
+# 手動の再レビューは入口の factory.yml から呼ばれる。起動できる人の制限はそちらにある
+on:
+  pull_request:
+    types: [opened, ready_for_review]
+  workflow_call:
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+
+permissions: {}
+
+jobs:
+  review:
+    # 自動で動かすのは、このリポジトリの中にあるファクトリーのブランチの PR だけ。/review で呼ばれたときは Resolve PR で確かめる
+    if: >-
+      github.event_name != 'pull_request'
+      || (startsWith(github.event.pull_request.head.ref, 'factory/issue-')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # contents は読むだけ。下のアクションにもこのジョブのトークンを渡すので、Claude はコードを push できない
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: write
+      id-token: write
+    # 同じ PR の二重実行を防ぐ。実行中のものは取り消さず、終わるまで待たせる
+    concurrency:
+      group: factory-review-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      # 受け付けたことが分かるように、起動したコメントに 👀 を付ける。付けられなくても本題は続ける
+      - name: React to comment
+        if: github.event.comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REACTIONS_URL: ${{ github.event.comment.reactions.url }}
+        run: gh api -X POST "$REACTIONS_URL" -f content=eyes --silent || echo "::warning::👀 を付けられませんでした"
+
+      # checkout より前に PR を確かめる。フォークからの PR と、ファクトリーのブランチでない PR はここで止める
+      # 開始時刻は、最後の結果確認で使う
+      - name: Resolve PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          state=$(printf '%s' "$pr" | jq -r '.state')
+          head_repo=$(printf '%s' "$pr" | jq -r '.head.repo.full_name // empty')
+          head_ref=$(printf '%s' "$pr" | jq -r '.head.ref')
+          head_sha=$(printf '%s' "$pr" | jq -r '.head.sha')
+
+          if [ "$state" != "open" ]; then
+            echo "::error::PR #$PR_NUMBER は開いていません（$state）"
+            exit 1
+          fi
+          if [ "$head_repo" != "$REPO" ]; then
+            echo "::error::PR #$PR_NUMBER の head が別のリポジトリ（${head_repo:-不明}）にあります。フォークからの PR では動かしません"
+            exit 1
+          fi
+          if ! [[ "$head_ref" =~ ^factory/issue-[0-9]+$ ]]; then
+            echo "::error::PR #$PR_NUMBER のブランチ $head_ref は factory/issue-<番号> ではありません。レビュータスクはファクトリーが作った PR だけで動かします"
+            exit 1
+          fi
+
+          {
+            echo "number=$PR_NUMBER"
+            echo "head_sha=$head_sha"
+            echo "started_at=$started_at"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          persist-credentials: false
+
+      # 権限の設定を作業ツリーの外に作り、下のアクションの settings で渡す
+      # .claude/settings.json を直接書き換えないのは、PR ではアクションが .claude/ を main のものに戻し、書き換えが消えるため
+      # - 実装・修正タスクと同じ deny に、編集のツールそのもの、git push、npm を足す
+      #   npm は、リポジトリの .claude/settings.json の allow に npm run があるので、deny で打ち消す
+      # - .git/ にはアクションがトークンを置くので、読んでコメントに写すことがないように止める
+      # - Stop フックは PR 側の npm の scripts を動かすことがあるので、フックも切る
+      - name: Create settings for this runner
+        run: |
+          jq '{
+              disableAllHooks: true,
+              permissions: {
+                deny: (.permissions.deny + [
+                  "Edit(.github/**)", "Write(.github/**)",
+                  "Edit(.claude/**)", "Write(.claude/**)",
+                  "Edit(package.json)", "Write(package.json)",
+                  "Edit", "Write", "NotebookEdit",
+                  "Bash(git push *)", "Bash(npm *)", "Bash(npx *)",
+                  "Read(./.git/**)"
+                ])
+              }
+            }' .claude/settings.json > "$RUNNER_TEMP/factory-settings.json"
+
+      # ファイルに書けないので、コメントは標準入力（--body-file - とヒアドキュメント）で渡させる
+      #   許可はこの PR への投稿の完全一致にする。ワイルドカードにすると、--body-file でランナーの中のファイルを公開したり、
+      #   --delete-last でほかのコメントを消したりできてしまう
+      # github_token を渡さないと、アクションは contents: write を持つ App のトークンを使うので、このジョブのトークンに絞る
+      #   github.token の投稿はワークフローを起動しないので、関係のない実行も一覧に増えない
+      # allowed_bots は、ファクトリーの PR を作るのが claude[bot] で、自動で動くときの起動者も bot になるため
+      # restrict_untrusted_prs は既定（有効）のままにする。レビューでは PR のコードを動かさない
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: claude
+          settings: ${{ runner.temp }}/factory-settings.json
+          prompt: /review-pr ${{ steps.pr.outputs.number }}
+          claude_args: >-
+            --max-turns 30
+            --permission-mode default
+            --allowedTools
+            "Read(./**),Glob(./**),Grep(./**)"
+            "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh issue view *)"
+            "Bash(gh pr comment ${{ steps.pr.outputs.number }} --body-file -)"
+
+      # Claude がレビューを投稿せずに終わったときに、緑で終わらせない
+      # 同じ github-actions[bot] が修正タスクの報告なども投稿するので、書き出しの文でレビューを見分ける
+      # Claude のステップが失敗したときは、そこでジョブが落ちるので、このステップは動かさない（always() にしない）
+      - name: Check result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          STARTED_AT: ${{ steps.pr.outputs.started_at }}
+        run: |
+          url=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            | jq -rs --arg since "$STARTED_AT" \
+              '[add[] | select(.user.login == "github-actions[bot]" and .created_at >= $since
+                and (.body | startswith("ファクトリーの自動レビューです。")))] | last | .html_url // empty')
+          if [ -z "$url" ]; then
+            echo "::error::PR #$PR_NUMBER に、この実行の開始（$STARTED_AT）以降のレビューコメントがありません。Claude がレビューを投稿せずに終わりました"
+            exit 1
+          fi
+          echo "レビューを投稿しました: $url"
+
+  # 失敗・時間切れ・中断のどれでも、 PR にコメントして知らせる
+  # 別のジョブにするのは、時間切れや中断では元のジョブの続きのステップが動かないことがあるため
+  notify-failure:
+    needs: review
+    if: always() && (needs.review.result == 'failure' || needs.review.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          RESULT: ${{ needs.review.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$RESULT" in
+            cancelled) reason='中断されたか、時間切れになりました' ;;
+            *) reason='失敗しました' ;;
+          esac
+          # バッククォートは Markdown のもので、シェルで展開しない
+          # shellcheck disable=SC2016
+          printf '@%s PR のレビューが%s（[実行ログ](%s)）。\n\nもう一度動かすには、この PR に `/review` と書いてください。\n' \
+            "$OWNER" "$reason" "$RUN_URL" > "$RUNNER_TEMP/failure.md"
+          gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F body=@"$RUNNER_TEMP/failure.md" --jq '.html_url'
