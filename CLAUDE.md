@@ -15,8 +15,12 @@
 | `preview.tsx`, `preview-worker.ts`, `markdown-*.ts` | Markdown、入力と保存、右クリックメニュー、`markdown-edit.spec.ts` |
 | `settings.tsx`, `settings.scss`, `settings.html` | 設定、付箋フォルダの変更、完全に削除 |
 | `test/*.spec.ts` だけ | 変えたテスト。共通の関数を変えたら、それを使うテストも |
+| 配布物の作成・型・lint だけに使う依存の更新だけ | なし（コミットの前も不要。下の条件を満たすこと） |
 | ドキュメント、`site/`、CI（`.github/`）だけ | なし（コミットの前も不要） |
 
+- 「配布物の作成・型・lint だけに使う依存」は、`@electron/packager`・`@electron/fuses`・`appdmg`・`@types/*`・`oxlint` 系と、それらだけが使う間接的な依存（例: `minimatch`）
+  - マージの条件は、CI（`ci-passed`）の成功と、公開から 7 日たっていること（`docs/security.md`）。E2E と `npm run dist` は、リリースのときに `release.yml` が回す
+  - アプリに入るもの（`react` など）、Electron、ビルド結果やテストを左右するもの（`vite`・`electron-vite`・`sass`・`@playwright/test` など）は含めない。これまでどおり全件
 - 複数の行に当てはまるときは、合わせて実行する。表にない場所や、迷うときは全件
 - 実行したテスト、省いたテストとその理由を報告する
 - `-g` の絞り込みで狙ったテストが選ばれているか、`--list` で確かめる
