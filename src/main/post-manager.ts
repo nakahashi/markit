@@ -232,6 +232,13 @@ export default class PostManager {
     }
   }
 
+  // 付箋フォルダ直下のファイルをすべて調べ、まだ開いていないものがあれば開く
+  refreshAll() {
+    for (const file of fs.readdirSync(this.folder)) {
+      this.refresh(path.join(this.folder, file));
+    }
+  }
+
   // 付箋として開けないファイルの名前と理由をダイアログで見せる
   async showUnopenable() {
     const lines = [...this.#unopenable]

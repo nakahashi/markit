@@ -452,13 +452,18 @@ Markdown のファイル（[2.2](#22-付箋ファイル)）の付箋は、編集
 |---|---|
 | macOS（Apple Silicon） | GitHub Releases で配布する |
 | macOS（Intel） | 配布しない |
-| Windows | コード上は対応（トレイメニュー）。配布はまだしない。残っている課題は [Windows 版の課題](windows.md) を参照 |
+| Windows 10 以降（x64） | GitHub Releases で配布する。残っている課題は [Windows 版の課題](windows.md) を参照 |
+| Windows（ARM） | 専用の版は配布しない |
 
-- **配布形式**: `markit.app` を入れた dmg（`markit-mac-arm64.dmg`）を GitHub Releases に置く。
+- **配布形式（Windows）**: `markit.exe` の入ったフォルダの zip（`markit-win-x64.zip`）を GitHub Releases に置く。インストーラーはなく、展開した場所でそのまま動く。
+  - 更新は手動で、markit を終了してから新しい zip の中身に置き換える。付箋と設定は別の場所にあるので残る。
+  - 署名はしていないので、初回起動時に Windows の SmartScreen の警告が出ることがある。「詳細情報」の「実行」で起動できる。
+  - 手元で同じ zip を作るには `npm run dist:win`（`lib/` に出力）。
+- **配布形式（macOS）**: `markit.app` を入れた dmg（`markit-mac-arm64.dmg`）を GitHub Releases に置く。
   - dmg を開くと、`markit.app` と「アプリケーション」フォルダへのリンクが並び、初回起動がブロックされたときの手順が背景に表示される。
   - GitHub の画面から `release` ワークフロー（`.github/workflows/release.yml`）を起動すると、main をテスト・ビルドしてリリースを作る。タグは `package.json` の `version` から作る。
   - 手元で同じ dmg を作るには `npm run dist`（`lib/` に出力）。
-- **コード署名**: Apple の Developer ID による署名・公証はしていない（アドホック署名のみ）。
+- **コード署名（macOS）**: Apple の Developer ID による署名・公証はしていない（アドホック署名のみ）。
   そのため初回起動時に macOS がブロックする。「システム設定 > プライバシーとセキュリティ」の「このまま開く」で起動できる。
 - **対応する macOS のバージョン**: macOS 13（Ventura）以降。
   - Electron の動作要件に従う。Electron 45 は macOS 13 以降で動き、アプリの `Info.plist` の `LSMinimumSystemVersion` も `13.0` になる。それより古い macOS では起動できない。

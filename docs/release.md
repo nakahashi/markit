@@ -1,6 +1,6 @@
 # リリース手順
 
-macOS（Apple Silicon）版を GitHub Releases に置く手順です。Windows 版はまだ配布していません。
+macOS（Apple Silicon）版と Windows（x64）版を GitHub Releases に置く手順です。
 
 GitHub の画面だけで進められます。使うワークフローは 2 つで、どちらも Actions の画面の Run workflow で起動します。起動できるのはオーナーだけです。
 
@@ -29,7 +29,7 @@ main は CI（`ci-passed`）を通った変更だけを受け付けるので、�
 ### 2. リリースノートを確かめて、PR をマージする
 
 1. PR の Files changed でノートを読みます。直すところがあれば、PR の本文の「ここで編集」から直して、同じブランチにコミットします。
-   - 利用者に関係のない変更（CI、ドキュメント、配布していない Windows 版だけの変更など）はノートに載せず、PR の本文に並べます。載せたいものがないかを見ます。
+   - 利用者に関係のない変更（CI、ドキュメントなど）はノートに載せず、PR の本文に並べます。載せたいものがないかを見ます。
    - 前のタグからの変更へのリンク（Full Changelog）は公開のときに自動で付くので、ノートには書きません。
 2. CI が通ったらマージします。
 
@@ -41,11 +41,12 @@ main は CI（`ci-passed`）を通った変更だけを受け付けるので、�
 
 1. `check`: main で起動したこと、そのバージョンのタグがまだないこと、リリースノートがあることを確かめる
 2. `build`: macOS で `npm test`（型チェック・lint・ビルド・E2E 全件）を回し、`npm run dist` で `markit-mac-arm64.dmg` を作る。読み取りだけの権限で動く
-3. `release`: 起動したときの main のコミットにタグを作り、dmg を添付したリリースを公開する。書き込みの権限を持つのはこのジョブだけ
+   - 同時に `build-win` で、Windows の E2E 全件を回し、`markit-win-x64.zip` を作って起動することを確かめる（[e2e-win.yml](../.github/workflows/e2e-win.yml)）
+3. `release`: 起動したときの main のコミットにタグを作り、dmg と zip を添付したリリースを公開する。書き込みの権限を持つのはこのジョブだけ
 
 どこかで失敗すると、その先には進みません。E2E が失敗したときは、タグもリリースもできません。
 
-公開したら [Releases](https://github.com/nakahashi/markit/releases) で、ノートと dmg があることを確かめます。
+公開したら [Releases](https://github.com/nakahashi/markit/releases) で、ノートと dmg、zip があることを確かめます。
 公開した後にリリースノートを直すときは、GitHub の画面で直し、`docs/releases/` のファイルも合わせます。
 
 ### 手元の Mac で確かめたいとき
@@ -72,7 +73,7 @@ npx electron-fuses read --app lib/bin/markit-darwin-arm64/markit.app   # Fuses �
 タグはできていないので、バージョンは上げ直しません。
 
 - **コードを直す必要があるとき**: PR で直して main に入れ、release をもう一度起動します。
-- **一時的な失敗のとき**: 失敗した実行の画面で Re-run failed jobs を押します。dmg は 7 日残るので、`release` だけの失敗ならビルドからやり直さずに済みます。
+- **一時的な失敗のとき**: 失敗した実行の画面で Re-run failed jobs を押します。dmg と zip は 7 日残るので、`release` だけの失敗ならビルドからやり直さずに済みます。
 - **`release` が権限のエラー（403）で失敗したとき**: 実行中に main が進み、起動したときのコミットがワークフローを変えるものだと、GitHub がタグを作らせません。release をもう一度起動します。
 
 ### 準備をやり直したい
@@ -106,16 +107,18 @@ git diff .github/workflows
 ## 補足
 
 - **紹介ページの Download リンク**は `releases/latest/download/markit-mac-arm64.dmg` で、常に最新のリリースを指します。
-  リリースのたびに直す必要はありませんが、dmg の名前を変えるとリンクが切れます。
+  Windows 版は `releases/latest/download/markit-win-x64.zip` です。
+  リリースのたびに直す必要はありませんが、dmg や zip の名前を変えるとリンクが切れます。
 - **アプリの「更新を確認...」**も最新のリリースを見ます。公開しても、使っている人に自動では知らせません。
   dmg の名前、アプリの名前（`markit.app`）、バンドル ID、タグの形（`v0.1.2`）を変えると、前の版のメニューから更新できなくなります。
 - **dmg を手元で作るだけ**なら `npm run dist`。`lib/` に出力します（git の管理対象外）。
 - **dmg の見た目**は `dmg/` にあります。アイコンの位置とウィンドウの大きさは `appdmg.json`、背景の説明文は `background.html` です。
   `background.html` を直したら `npm run dmg:background` で PNG を作り直し、PNG もコミットします。
 - **アイコン**の元の絵は `icons/note.svg` です。直したら `npm run icons` でアプリ・Windows のトレイ・紹介ページ用の画像を作り直し、画像もコミットします。
-- **バンドルに入るもの**は `out/` と `package.json` だけです（`npm run pac` の `--ignore` で絞っています）。
+- **バンドルに入るもの**は `out/` と `package.json`、Windows 版ではトレイのアイコンだけです（`npm run pac` と `npm run pac:win` の `--ignore` で絞っています）。
   `posts/` などの実データが入らないようにするためなので、この指定は外さないでください。
   中身は `npx @electron/asar list lib/bin/markit-darwin-arm64/markit.app/Contents/Resources/app.asar` で確かめられます。
 - **署名**: Apple の Developer ID による署名・公証はしておらず、アドホック署名だけです。
   利用者は初回起動時に「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押す必要があります（README と dmg の背景に記載）。
-- **Intel Mac 版・Windows 版**は作っていません。対応 OS の扱いは [外部仕様](spec.md) の 5 章を参照してください。
+  Windows 版も署名していないので、SmartScreen の警告が出ることがあります。
+- **Intel Mac 版・Windows の ARM 版**は作っていません。対応 OS の扱いは [外部仕様](spec.md) の 5 章を参照してください。

@@ -1,9 +1,11 @@
 # Windows で E2E を全件回し、配布用の zip を作って起動を確かめる。手動（Actions の画面の Run workflow か gh workflow run e2e-win.yml）でだけ起動する
+# release.yml からも呼び、ここで起動を確かめた zip をそのまま公開する
 # PR の必須チェックにはしない。macOS は e2e-mac.yml
 name: e2e-win
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions: {}
 
