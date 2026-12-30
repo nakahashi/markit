@@ -19,8 +19,8 @@ argument-hint: "<Issue か PR の番号>"
 
 1. `/tmp/factory-chat/comment.json` を読む。`body` が、返事をするコメント。コードの行に付いたものなら `path`、`line`、`diff_hunk` で場所が分かる
 2. それまでの会話を読む
-   - `comment.json` の `html_url` に `/pull/` があれば PR: `gh pr view $ARGUMENTS --comments` と `gh pr diff $ARGUMENTS`
-   - なければ Issue: `gh issue view $ARGUMENTS --comments`
+   - `comment.json` の `html_url` に `/pull/` があれば PR: `gh pr view $ARGUMENTS`（本文）、`gh pr view $ARGUMENTS --comments`（コメントだけ）、`gh pr diff $ARGUMENTS`
+   - なければ Issue: `gh issue view $ARGUMENTS`（本文）と `gh issue view $ARGUMENTS --comments`（コメントだけ）
 3. 答えるのに必要なコード、`docs/spec.md`、`CLAUDE.md` を読む。読めば分かることは聞き返さない
 4. 返事を `/tmp/factory-chat/reply.md` に書く。投稿はワークフローがする
 
