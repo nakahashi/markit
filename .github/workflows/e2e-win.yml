@@ -1,4 +1,4 @@
-# Windows で E2E を全件回す。手動（Actions の画面の Run workflow か gh workflow run e2e-win.yml）でだけ起動する
+# Windows で E2E を全件回し、配布用の zip を作って起動を確かめる。手動（Actions の画面の Run workflow か gh workflow run e2e-win.yml）でだけ起動する
 # PR の必須チェックにはしない。macOS は e2e-mac.yml
 name: e2e-win
 
@@ -42,4 +42,48 @@ jobs:
           name: test-results-${{ matrix.shard }}
           path: test-results
           if-no-files-found: ignore
+          retention-days: 7
+
+  # 配布用の zip を作り、展開して起動できるかを確かめる。zip は実機で試せるように残す
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+      - run: npm ci --force --ignore-scripts
+
+      - run: npm run dist:win
+
+      # 配布版は Fuses で Playwright から操作できないので、初めての起動で使い方の付箋ができ、動き続けていることを見る
+      - name: Launch packaged app
+        run: |
+          Expand-Archive lib/markit-win-x64.zip "$env:RUNNER_TEMP/app"
+          $posts = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'markit'
+          if (Test-Path $posts) { throw "$posts がすでにあります" }
+          $app = Start-Process "$env:RUNNER_TEMP/app/markit-win32-x64/markit.exe" -PassThru
+          $deadline = (Get-Date).AddSeconds(30)
+          while (-not (Get-ChildItem $posts -Filter *.md -ErrorAction Ignore) -and (Get-Date) -lt $deadline) { Start-Sleep 1 }
+          # トレイアイコンなど、付箋を開いた後の処理で落ちないかも見る
+          Start-Sleep 5
+          if ($app.HasExited) { throw "起動後に終了しました（終了コード $($app.ExitCode)）" }
+          $files = @(Get-ChildItem $posts -Filter *.md)
+          if ($files.Count -ne 1) { throw '使い方の付箋ができていません' }
+          Get-Process markit | Format-Table Id, MainWindowTitle, Responding
+          (Get-Item $app.Path).VersionInfo | Format-List ProductName, ProductVersion, FileDescription, CompanyName
+          if (-not (Get-Process markit | Where-Object MainWindowTitle)) { throw 'ウィンドウが開いていません' }
+          Stop-Process -Name markit
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: lib/markit-win-x64.zip
+          # ダウンロードしたときに zip の中の zip にならないよう、そのまま置く
+          archive: false
+          if-no-files-found: error
           retention-days: 7
