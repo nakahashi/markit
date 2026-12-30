@@ -88,7 +88,7 @@ GitHub Actions（Ubuntu）の上で、人と対話できない状態で動く。
 ### 3. 直す
 
 1. 依存を入れる: `npm ci --force --ignore-scripts`
-   - Linux では macOS 専用の依存とネイティブモジュールのスクリプトを動かせないため、この形で入れる（`ci.yml` と同じ）
+   - Linux では macOS 専用の依存とネイティブモジュールのスクリプトを動かせないため、この形で入れる（`pr-check.yml` と同じ）
 2. `git branch --show-current` で、PR のブランチ（`factory/issue-<番号>`）にいることを確かめる
 3. 指摘を 1 つずつ直す
 4. アプリの挙動を変える修正では、E2E テスト（`test/*.spec.ts`）を追加・更新する

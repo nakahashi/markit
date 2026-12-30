@@ -78,7 +78,7 @@ Issue の「仮定してよいこと」に沿って妥当な仮定を置いて�
 ### 3. 実装する
 
 1. 依存を入れる: `npm ci --force --ignore-scripts`
-   - Linux では macOS 専用の依存とネイティブモジュールのスクリプトを動かせないため、この形で入れる（`ci.yml` と同じ）
+   - Linux では macOS 専用の依存とネイティブモジュールのスクリプトを動かせないため、この形で入れる（`pr-check.yml` と同じ）
 2. ブランチを作る: `git switch -c factory/issue-$ARGUMENTS`
 3. 受け入れ条件を 1 つずつ満たすように実装する
 4. アプリの挙動を変える場合は、E2E テスト（`test/*.spec.ts`）を追加・更新する

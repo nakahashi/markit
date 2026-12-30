@@ -24,7 +24,7 @@ concurrency:
 jobs:
   # push と PR の作成は、Claude GitHub App のトークンでする。id-token: write はそれを OIDC で受け取るために要る
   # トークンは claude-code-action が終わると失効するので、その中の Stop フックで .github/scripts/release-pr.sh を動かす
-  # GITHUB_TOKEN で作った PR では pr-check（ci.yml）が動かず、ci-passed が付かないため
+  # GITHUB_TOKEN で作った PR では pr-check（pr-check.yml）が動かず、ci-passed が付かないため
   # npm ci やビルドなど、依存パッケージのコードはここで動かさない
   prepare:
     runs-on: ubuntu-latest
