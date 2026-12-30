@@ -110,7 +110,8 @@ test.describe('付箋がないときのメニューのウィンドウ', () => {
     expect(await menuWindowState(app)).toBeNull();
 
     await app.evaluate(({ipcMain, BrowserWindow}) => {
-      ipcMain.emit('archive-post', {sender: BrowserWindow.getAllWindows()[0].webContents});
+      const postWindow = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().endsWith('/menu.html'))!;
+      ipcMain.emit('archive-post', {sender: postWindow.webContents});
     });
     // 最後の付箋を片付けると、最小化した状態で用意する
     await expect.poll(() => menuWindowState(app)).toEqual({visible: true, minimized: true});

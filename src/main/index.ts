@@ -90,8 +90,17 @@ app.on('ready', () => {
   postManager.onArchiveChange = updateMenu;
   postManager.onSettingsChange = saveStatus;
   postManager.onContextMenu = showPostMenu;
+  updater.onStateChange = updateMenu;
+  handlePostImage(() => postManager.folder);
+  denyPermissions();
+  postManager.start(status, firstRun);
   if (process.platform === 'win32') {
-    // 付箋が開いたらメニューのウィンドウを消し、最後の付箋がなくなったら、最小化した状態で用意する
+    // 付箋が 0 枚で起動したときは、起動したことが分かるよう表示する
+    if (postManager.openCount === 0) {
+      menuWindow.prepare(true);
+    }
+    // 付箋が開いたらメニューのウィンドウを消し、最後の付箋がなくなったら、最小化した状態で用意する。
+    // start() の中で呼ばれて、起動時の表示より先に最小化で用意されないよう、start() のあとに設定する
     postManager.onOpenCountChange = () => {
       if (postManager.openCount > 0) {
         menuWindow.dismiss();
@@ -99,14 +108,6 @@ app.on('ready', () => {
         menuWindow.prepare(false);
       }
     };
-  }
-  updater.onStateChange = updateMenu;
-  handlePostImage(() => postManager.folder);
-  denyPermissions();
-  postManager.start(status, firstRun);
-  // 付箋が 0 枚で起動したときは、起動したことが分かるよう表示する
-  if (process.platform === 'win32' && postManager.openCount === 0) {
-    menuWindow.prepare(true);
   }
 
   if (process.platform !== 'darwin') {
