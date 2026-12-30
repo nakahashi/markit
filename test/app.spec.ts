@@ -12,14 +12,16 @@ const isMac = process.platform === 'darwin';
 const [TEXT_START, TEXT_END, LINE_END] = isMac
   ? ['Meta+ArrowUp', 'Meta+ArrowDown', 'Meta+ArrowRight'] : ['Control+Home', 'Control+End', 'End'];
 
-// 付箋のウィンドウの数（Windows で付箋がないときに出るメニューのウィンドウは数えない）
+// 付箋のウィンドウの数（Windows で付箋がないときに出るメニューのウィンドウは数えない）。
+// 閉じている途中のウィンドウは、URL を読むと例外になるので先に除く
 const windowCount = (app: ElectronApplication) =>
-  app.evaluate(({BrowserWindow}) =>
-    BrowserWindow.getAllWindows().filter((w) => !w.webContents.getURL().endsWith('/menu.html')).length);
+  app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().filter((w) =>
+    !w.isDestroyed() && !w.webContents.isDestroyed() && !w.webContents.getURL().endsWith('/menu.html')).length);
 
 // Windows で付箋がないときに出るメニューのウィンドウの状態。なければ null
 const menuWindowState = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) => {
-  const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/menu.html'));
+  const window = BrowserWindow.getAllWindows().find((w) =>
+    !w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.getURL().endsWith('/menu.html'));
   return window ? {visible: window.isVisible(), minimized: window.isMinimized()} : null;
 });
 
