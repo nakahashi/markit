@@ -60,7 +60,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   # 依存パッケージのコードが動くジョブ。リポジトリやリリースを書き換えられないように、読み取りだけを許す
-  build:
+  build-mac:
     needs: check
     permissions:
       contents: read
@@ -97,12 +97,12 @@ jobs:
 
   # 書き込みの権限を持つジョブ。npm ci やビルドなど、依存パッケージのコードはここで動かさない
   release:
-    needs: [check, build, build-win]
+    needs: [check, build-mac, build-win]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      # リリースノートは build から受け取らず、リポジトリのものを使う
+      # リリースノートは build-mac から受け取らず、リポジトリのものを使う
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

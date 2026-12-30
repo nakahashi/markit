@@ -40,7 +40,7 @@ main は CI（`ci-passed`）を通った変更だけを受け付けるので、�
 [release](https://github.com/nakahashi/markit/actions/workflows/release.yml) の Run workflow を、ブランチは main のまま押します。次のことが順に行われ、成功するとリリースが**公開**されます（下書きにはならず、途中の確認もありません）。
 
 1. `check`: main で起動したこと、そのバージョンのタグがまだないこと、リリースノートがあることを確かめる
-2. `build`: macOS で `npm test`（型チェック・lint・ビルド・E2E 全件）を回し、`npm run dist` で `markit-mac-arm64.dmg` を作る。読み取りだけの権限で動く
+2. `build-mac`: macOS で `npm test`（型チェック・lint・ビルド・E2E 全件）を回し、`npm run dist` で `markit-mac-arm64.dmg` を作る。読み取りだけの権限で動く
    - 同時に `build-win` で、Windows の E2E 全件を回し、`markit-win-x64.zip` を作って起動することを確かめる（[e2e-win.yml](../.github/workflows/e2e-win.yml)）
 3. `release`: 起動したときの main のコミットにタグを作り、dmg と zip を添付したリリースを公開する。書き込みの権限を持つのはこのジョブだけ
 
