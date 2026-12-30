@@ -34,6 +34,32 @@ test('起動して付箋の内容が表示されること', async ({post}) => {
   await expect(post.locator('#editor')).toHaveValue('hello');
 });
 
+test.describe('ウィンドウの名前', () => {
+  test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
+
+  test('付箋のファイル名にし、markit 付箋ではアプリの名前にすること', async ({app, post: _post}) => {
+    await expect.poll(() => app.evaluate(({BrowserWindow}) =>
+      BrowserWindow.getAllWindows().map((w) => w.getTitle()).toSorted())).toEqual(['markit', 'memo.md']);
+  });
+});
+
+test('もう一度起動すると、2 つ目はすぐに終わり、開いている付箋を前に出すこと', async ({app, post: _post, appDir}, testInfo) => {
+  test.skip(isMac, 'macOS では OS が 1 つしか起動しないため');
+  await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].minimize());
+  await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(true);
+
+  const userData = testInfo.outputPath('user-data');
+  const second = spawn(electronPath as unknown as string, [
+    '-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${userData}`
+  ], {stdio: 'ignore'});
+  expect(await new Promise((resolve) => second.once('exit', resolve))).toBe(0);
+
+  await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(false);
+  expect(await windowCount(app)).toBe(1);
+  // 2 つ目が状態ファイルを書いていないこと（1 つ目は終了時に書く）
+  expect(fs.existsSync(path.join(userData, 'status.json'))).toBe(false);
+});
+
 test.describe('付箋が無いとき', () => {
   test.use({initialPosts: {}});
 

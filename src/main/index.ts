@@ -29,6 +29,13 @@ if (app.isPackaged) {
   app.commandLine.removeSwitch('remote-debugging-pipe');
 }
 
+// 2 つ動くと同じ付箋と状態ファイルを取り合うので、すでに動いていれば、そちらの付箋を前に出してこちらは終える。
+// macOS では OS が 1 つしか起動しないので要らない。quit() では終了時に空の状態を書き込んでしまうので、exit() を使う
+if (process.platform !== 'darwin' && !app.requestSingleInstanceLock()) {
+  app.exit();
+}
+app.on('second-instance', () => postManager.showAll());
+
 registerPostImageScheme();
 
 const postManager = new PostManager();
@@ -81,6 +88,7 @@ app.on('ready', () => {
   if (process.platform !== 'darwin') {
     tray = new Tray(path.join(__dirname, '../../icons/tray.png'));
     tray.setToolTip(app.name);
+    tray.on('click', () => postManager.showAll());
   }
   updateMenu();
 
