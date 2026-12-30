@@ -1074,6 +1074,30 @@ test.describe('付箋に入れる画像', () => {
       expect(images(postsDir)).toHaveLength(7);
     });
 
+    test('archive/ がリンクで、リンク先が見つからないときは、何も消さずに archive を読めなかったと知らせること', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      const real = linkArchive(postsDir);
+      fs.renameSync(real, `${real}-gone`);
+      await stubDialog(app, 'OK');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(1);
+      expect((await shownDialogs(app))[0].detail).toContain('archive');
+      expect(images(postsDir)).toHaveLength(7);
+    });
+
+    test('archive/ がないときは、これまでどおり片付けられること', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      fs.rmSync(path.join(postsDir, 'archive'), {recursive: true});
+      await stubDialog(app, '削除');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(2);
+      expect(images(postsDir)).not.toHaveLength(7);
+    });
+
     test('archive/ が付箋フォルダ自身へのリンクのような循環でも、調べ終わること', async ({app, post: _post, postsDir}) => {
       await expect.poll(async () => (await shownContents(app)).length).toBe(2);
       putImages(postsDir);
