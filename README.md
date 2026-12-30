@@ -1,6 +1,6 @@
 # markit（マーキ）
 
-markit は、デスクトップに付箋を貼れる macOS 用のアプリケーションです。
+markit は、デスクトップに付箋を貼れる macOS・Windows 用のアプリケーションです。
 
 付箋 1 枚が 1 つのテキストファイルに対応し、内容は互いに反映されます。なので、
 
@@ -24,7 +24,7 @@ markit は、デスクトップに付箋を貼れる macOS 用のアプリケー
 
 ## インストール（macOS / Apple Silicon）
 
-macOS 13（Ventura）以降が必要です。Intel Mac 版と Windows 版は配布していません（[Windows 版の課題](docs/windows.md)）。
+macOS 13（Ventura）以降が必要です。Intel Mac 版は配布していません。
 
 1. [Releases](https://github.com/nakahashi/markit/releases) から `markit-mac-arm64.dmg` をダウンロードして開き、`markit` を「アプリケーション」フォルダへドラッグします。
 2. 初回は開こうとするとブロックされます（Apple の署名をしていないため）。「システム設定 > プライバシーとセキュリティ」の「このまま開く」を押すと起動できます。手順は dmg を開いたウィンドウにも書いてあります。
@@ -34,6 +34,19 @@ macOS 13（Ventura）以降が必要です。Intel Mac 版と Windows 版は配�
 更新するには、「markit」メニューの「更新を確認...」を選びます。新しい版があれば、「更新」を押すとダウンロードして入れ替え、再起動します。更新の後に、書類フォルダなどへのアクセスの許可を macOS がもう一度聞くことがあります。
 
 0.2.1 以前にはこのメニューがないので、[Releases](https://github.com/nakahashi/markit/releases) から入れ直してください。
+
+## インストール（Windows / x64）
+
+Windows 10 以降が必要です。ARM 版は配布していません。
+
+1. [Releases](https://github.com/nakahashi/markit/releases) から `markit-win-x64.zip` をダウンロードして展開し、`markit-win32-x64` フォルダを好きな場所に置きます。
+2. フォルダの中の `markit.exe` を起動します。「Windows によって PC が保護されました」と出たら（署名をしていないため）、「詳細情報」の「実行」を押します。
+
+付箋は「ドキュメント」の `markit` フォルダに保存されます。場所は設定の画面で変えられます。設定や終了は、タスクトレイのアイコンの右クリックメニューから選びます。
+
+更新するには、markit を終了してから、新しい zip の中のフォルダに置き換えます。付箋と設定はそのまま残ります。
+
+残っている課題は [Windows 版の課題](docs/windows.md) にまとめています。
 
 ## 開発
 
