@@ -2,29 +2,56 @@
 
 macOS（Apple Silicon）版を GitHub Releases に置く手順です。Windows 版はまだ配布していません。
 
-`v*` のタグを push すると、GitHub Actions（[.github/workflows/release.yml](../.github/workflows/release.yml)）が次を行います。1〜3 は読み取りだけの権限の `build` ジョブ、4 は書き込みの権限を持つ `release` ジョブです。
+GitHub の画面だけで進められます。使うワークフローは 2 つで、どちらも Actions の画面の Run workflow で起動します。起動できるのはオーナーだけです。
 
-1. タグと `package.json` の `version` が一致し、リリースノートのファイルがあるか確かめる（違えば止まる）
-2. `npm test`（型チェック・lint・ビルド・E2E）
-3. `npm run dist` で `markit-mac-arm64.dmg` を作る
-4. タグ名でリリースを作り、dmg を添付する。リリースノートは `docs/releases/<タグ名>.md` の内容に、前のタグからの変更へのリンクを自動で足したものになる
+- [release-prepare](https://github.com/nakahashi/markit/actions/workflows/release-prepare.yml): バージョンを上げ、リリースノートの下書きを置いたブランチを作る
+- [release](https://github.com/nakahashi/markit/actions/workflows/release.yml): main をテスト・ビルドして公開する
+
+main は CI（`ci-passed`）を通った変更だけを受け付けるので、バージョンを上げる変更も PR で入れます。
 
 ## 手順
 
-### 1. 手元で確認する
+### 1. 準備する
 
-main が最新で、作業中の変更がない状態にします。
+[release-prepare](https://github.com/nakahashi/markit/actions/workflows/release-prepare.yml) の Run workflow を押し、上げ方を選びます。今が 0.1.1 なら次のようになります。
+
+| 上げ方 | 結果 | 使う場面の目安 |
+|---|---|---|
+| `patch` | 0.1.1 → 0.1.2 | 不具合の修正や小さな改善 |
+| `minor` | 0.1.1 → 0.2.0 | 機能の追加 |
+| `major` | 0.1.1 → 1.0.0 | 大きな区切り、互換性のない変更 |
+
+`release/v0.1.2` のようなブランチができます。`package.json`・`package-lock.json`・`docs/spec.md` のバージョンを書き換え、`docs/releases/v0.1.2.md` に下書きを置いたものです。
+実行結果の画面（Summary）に、次の手順へのリンクが出ます。
+
+### 2. リリースノートを書いて、PR をマージする
+
+1. Summary の「リリースノートを書く」を開き、下書きを仕上げて同じブランチにコミットします。
+   - ダウンロードする人に向けて、何が変わったか、更新のしかた、動作環境を書きます。
+   - 先頭のコメントに、前の版からのコミットの一覧があります。書き終えたらコメントごと消します。コメントや「（書く）」が残っていると CI が失敗します。
+   - 前のタグからの変更へのリンク（Full Changelog）は自動で付くので書きません。
+2. Summary の「PR を作る」から PR を作り、CI が通ったらマージします。
+
+### 3. 公開する
+
+[release](https://github.com/nakahashi/markit/actions/workflows/release.yml) の Run workflow を、ブランチは main のまま押します。次のことが順に行われ、成功するとリリースが**公開**されます（下書きにはならず、途中の確認もありません）。
+
+1. `check`: main で起動したこと、そのバージョンのタグがまだないこと、リリースノートが書き終わっていることを確かめる
+2. `build`: macOS で `npm test`（型チェック・lint・ビルド・E2E 全件）を回し、`npm run dist` で `markit-mac-arm64.dmg` を作る。読み取りだけの権限で動く
+3. `release`: 起動したときの main のコミットにタグを作り、dmg を添付したリリースを公開する。書き込みの権限を持つのはこのジョブだけ
+
+どこかで失敗すると、その先には進みません。E2E が失敗したときは、タグもリリースもできません。
+
+公開したら [Releases](https://github.com/nakahashi/markit/releases) で、ノートと dmg があることを確かめます。
+公開した後にリリースノートを直すときは、GitHub の画面で直し、`docs/releases/` のファイルも合わせます。
+
+### 手元の Mac で確かめたいとき
+
+必須ではありません。Electron や dmg、Fuses の設定を変えたときなど、E2E では分からないことを確かめるときに、公開の前に行います。
 
 ```sh
 git switch main
 git pull
-git status            # 何も出ないこと
-npm test
-```
-
-パッケージ化したアプリも一度起動して確かめます。
-
-```sh
 npm run dist
 open lib/bin/markit-darwin-arm64/markit.app
 open lib/markit-mac-arm64.dmg   # 背景の説明とアイコンの位置を見る
@@ -35,73 +62,23 @@ npx electron-fuses read --app lib/bin/markit-darwin-arm64/markit.app   # Fuses �
 - 配布版の付箋フォルダは `~/Documents/markit`、状態ファイルは `~/Library/Application Support/markit/status.json` です。
   手元の `npm start` と同じ状態ファイルを使うので、前回 `npm start` で使ったフォルダが開くことがあります。
 
-### 2. リリースノートを書く
-
-次のバージョンの番号で `docs/releases/v0.1.4.md` のようなファイルを作り、コミットします。前の版のファイルを写して直すと楽です。
-
-- ダウンロードする人に向けて、何が変わったか、更新のしかた、動作環境を書きます。
-- 前のタグからの変更へのリンク（Full Changelog）は自動で付くので書きません。
-
-### 3. リリースする
-
-```sh
-npm version patch
-```
-
-`npm version` の後ろには、上げ方かバージョン番号を書きます。今が 0.1.1 なら次のようになります。
-
-| コマンド | 結果 | 使う場面の目安 |
-|---|---|---|
-| `npm version patch` | 0.1.1 → 0.1.2 | 不具合の修正や小さな改善 |
-| `npm version minor` | 0.1.1 → 0.2.0 | 機能の追加 |
-| `npm version major` | 0.1.1 → 1.0.0 | 大きな区切り、互換性のない変更 |
-| `npm version 0.5.0` | 0.1.1 → 0.5.0 | 番号を自分で決めたいとき |
-
-実行すると、次のことが順に行われます（`package.json` の `preversion` / `version` / `postversion`）。
-
-1. 未コミットの変更がないこと、main にいること、origin/main に遅れていないこと、リリースノートがコミットされていることを確かめる（違えば止まる）
-2. `npm test`（失敗すれば止まる）
-3. `package.json`・`package-lock.json`・`docs/spec.md` のバージョンを書き換える
-4. コミット（`🆙 v0.1.2`。書式は `.npmrc` の `message`）とタグを作る
-5. main とタグを push する
-
-タグが push されるとワークフローが動き、成功するとリリースが**公開**されます（下書きにはなりません）。
-途中に確認は入らないので、手順 1 と 2 を済ませてから実行してください。
-
-- push だけ失敗したときは、コミットとタグはできています。原因を直して `git push --atomic origin main v0.1.2` を実行します。
-
-### 4. 結果を確かめる
-
-```sh
-gh run watch                 # ワークフローの進み具合を見る
-gh release view v0.2.0       # リリースと添付ファイルを確かめる
-```
-
-- 公開した後にリリースノートを直すときは、GitHub の画面か `gh release edit` を使い、`docs/releases/` のファイルも合わせます。
-
 ## 失敗したとき
 
-### ワークフローが失敗した（リリースはできていない）
+### 公開する前に失敗した
 
-`build` が成功していて `release` だけが失敗し、コードを直す必要がないときは、7 日以内なら `gh run rerun <実行の ID> --failed` で `release` だけをやり直せます。
+タグはできていないので、バージョンは上げ直しません。
 
-それ以外は、原因を直してから、タグを付け直します。
+- **コードを直す必要があるとき**: PR で直して main に入れ、release をもう一度起動します。
+- **一時的な失敗のとき**: 失敗した実行の画面で Re-run failed jobs を押します。dmg は 7 日残るので、`release` だけの失敗ならビルドからやり直さずに済みます。
+- **`release` が権限のエラー（403）で失敗したとき**: 実行中に main が進み、起動したときのコミットがワークフローを変えるものだと、GitHub がタグを作らせません。release をもう一度起動します。
 
-```sh
-gh run view --log-failed     # 失敗したログを見る
-# 直してコミット・push したら
-git tag -d v0.2.0
-git push origin :refs/tags/v0.2.0
-git tag v0.2.0
-git push origin v0.2.0
-```
+### 準備をやり直したい
+
+`release/v*` のブランチを GitHub の画面で消してから、release-prepare をもう一度起動します。
 
 ### 公開したリリースを取り下げたい
 
-```sh
-gh release delete v0.2.0 --cleanup-tag   # リリースとタグを消す
-git tag -d v0.2.0
-```
+GitHub の画面でリリースを消し、続けてタグも消します。
 
 すでにダウンロードした人がいるかもしれないので、同じバージョン番号で中身の違うものを出し直すより、バージョンを上げて出し直すほうが安全です。
 
@@ -120,7 +97,7 @@ git diff .github/workflows
 - `--min-age 7` は、公開から 7 日たっていない版を避ける指定です。
 - メジャーバージョンも上がるので、上がったものはリリースノートで互換性のない変更を確かめます。
 - 新しい action を足すときは `@v4` のように書いてから `pinact run` を実行すると、版を上げずにハッシュに置き換わります。
-- `pages.yml` は変更を main に push すると動きます。`release.yml` が動くのは次のリリースのときなので、そのときは `gh run watch` で最後まで見ます。
+- `pages.yml` は変更を main に push すると動きます。`release-prepare.yml` と `release.yml` が動くのは次のリリースのときなので、そのときは実行の画面で最後まで見ます。
 
 ## 補足
 
