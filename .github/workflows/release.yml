@@ -1,4 +1,4 @@
-# main にあるバージョンの macOS（Apple Silicon）版をテスト・ビルドし、タグを作って GitHub Releases に公開する
+# main にあるバージョンの macOS（Apple Silicon）版と Windows（x64）版をテスト・ビルドし、タグを作って GitHub Releases に公開する
 # 手動（Actions の画面の Run workflow）でだけ起動する。バージョンは先に release-prepare.yml の PR で上げておく
 # 手順は docs/release.md
 name: release
@@ -88,9 +88,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Windows の E2E を全件回し、zip を作って起動を確かめる。どれかが失敗したら release は動かない
+  build-win:
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e-win.yml
+
   # 書き込みの権限を持つジョブ。npm ci やビルドなど、依存パッケージのコードはここで動かさない
   release:
-    needs: [check, build]
+    needs: [check, build, build-win]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -105,10 +112,17 @@ jobs:
           name: dmg
           path: lib
 
+      # 展開せず、zip のまま受け取る
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: markit-win-x64.zip
+          path: lib
+          skip-decompress: true
+
       # タグは --target のコミット（起動したときの main）に作られる
       # --generate-notes は、ノートの後ろに前のタグからの変更へのリンクを足す
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.check.outputs.tag }}
-        run: gh release create "$TAG" lib/markit-mac-arm64.dmg --target "$GITHUB_SHA" --title "$TAG" --notes-file "docs/releases/$TAG.md" --generate-notes
+        run: gh release create "$TAG" lib/markit-mac-arm64.dmg lib/markit-win-x64.zip --target "$GITHUB_SHA" --title "$TAG" --notes-file "docs/releases/$TAG.md" --generate-notes
