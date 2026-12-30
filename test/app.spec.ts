@@ -961,6 +961,85 @@ test.describe('付箋に入れる画像', () => {
     expect(read(postsDir, 'memo.md')).toBe('# memo');
   });
 
+  test.describe('使っていない画像を片付けるとき', () => {
+    const image = (n: number) => `2026-12-29_10300${n}.png`;
+    const link = (n: number) => `![](images/${image(n)})`;
+    test.use({initialPosts: {'memo.md': `memo ${link(1)}`, 'draft.md': 'draft'}});
+
+    const putImages = (dir: string) => {
+      fs.mkdirSync(path.join(dir, 'images'));
+      for (const file of [...[0, 1, 2, 3, 4, 5].map(image), 'own.png']) {
+        fs.writeFileSync(path.join(dir, 'images', file), png);
+      }
+      fs.mkdirSync(path.join(dir, 'archive'));
+      fs.writeFileSync(path.join(dir, 'archive', '2026-12-28_103000_old.md'), link(2));
+      fs.mkdirSync(path.join(dir, 'vault', 'notes'), {recursive: true});
+      fs.writeFileSync(path.join(dir, 'vault', 'notes', 'note.md'), link(3));
+    };
+    // 確認ダイアログで button を押したことにして、出たダイアログの内容を記録する
+    const stubDialog = (app: ElectronApplication, button: string) => app.evaluate(({dialog}, name) => {
+      const shown: {message: string; detail?: string; buttons?: string[]}[] = [];
+      Reflect.set(globalThis, 'cleanDialogs', shown);
+      Object.assign(dialog, {showMessageBox: (_window: unknown, options: Electron.MessageBoxOptions) => {
+        shown.push({message: options.message, detail: options.detail, buttons: options.buttons});
+        return Promise.resolve({response: Math.max(0, options.buttons?.indexOf(name) ?? 0), checkboxChecked: false});
+      }});
+    }, button);
+    const shownDialogs = (app: ElectronApplication) => app.evaluate(() => Reflect.get(globalThis, 'cleanDialogs'));
+
+    test('どこからも使われていない取り込み画像だけを消し、使っている画像と自分で置いた画像は残すこと', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      // 保存していない編集で使っている画像も残すこと
+      const draft = await findPost(app, 'draft');
+      await edit(draft);
+      await draft.locator('#editor').fill(link(4));
+      await stubDialog(app, '削除');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(2);
+
+      const [confirm] = await shownDialogs(app);
+      expect(confirm.message).toContain('2 枚');
+      expect(confirm.buttons).toEqual(['削除', 'キャンセル', 'images フォルダを開く']);
+      expect(images(postsDir)).toEqual([image(1), image(2), image(3), image(4), 'own.png']);
+    });
+
+    test('「キャンセル」を選ぶと何も消さないこと', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      await stubDialog(app, 'キャンセル');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(1);
+      expect(images(postsDir)).toHaveLength(7);
+    });
+
+    test('使っていない画像がないときは知らせること', async ({app, post: _post, postsDir}) => {
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      fs.mkdirSync(path.join(postsDir, 'images'));
+      fs.writeFileSync(path.join(postsDir, 'images', 'own.png'), png);
+      await stubDialog(app, 'OK');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => await shownDialogs(app)).toEqual([expect.objectContaining({message: '使っていない画像はありません。'})]);
+      expect(images(postsDir)).toEqual(['own.png']);
+    });
+
+    test('読めないファイルがあるときは、何も消さずにそのファイル名を知らせること', async ({app, post: _post, postsDir}) => {
+      test.skip(process.platform === 'win32', 'chmod でファイルを読めなくできないため');
+      await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+      putImages(postsDir);
+      fs.chmodSync(path.join(postsDir, 'vault', 'notes', 'note.md'), 0);
+      await stubDialog(app, 'OK');
+      const settings = await openSettings(app);
+      await settings.locator('#clean-images').click();
+      await expect.poll(async () => (await shownDialogs(app)).length).toBe(1);
+      expect((await shownDialogs(app))[0].detail).toContain('note.md');
+      expect(images(postsDir)).toHaveLength(7);
+    });
+  });
+
   test.describe('Markdown ではない付箋', () => {
     test.use({initialPosts: {'post_0.txt': 'hello'}});
 

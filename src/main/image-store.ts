@@ -10,6 +10,9 @@ const IMAGES_FOLDER = 'images';
 // 付箋の内容に書かれた、アプリが付ける形の名前の画像。自分で置いた画像を消さないよう、この形のものだけを片付ける
 const SAVED_IMAGE = /images[/\\](\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico))(?!\w)/gi;
 
+// アプリが付ける画像のファイル名全体
+const SAVED_IMAGE_NAME = /^\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i;
+
 // これより大きいファイルは、先頭に NUL があればバイナリ（動画など）とみなして、画像が書かれているかを調べない
 const MAX_SEARCH_SIZE = 1024 * 1024;
 const BINARY_CHECK_SIZE = 8192;
@@ -166,6 +169,91 @@ export function readHead(fullPath: string, size: number): Uint8Array {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+// 使っていない取り込み画像の調べた結果
+export interface UnusedImages {
+  // どこからも使われていない画像（フルパス）
+  remove: string[];
+  // 読めずに、使われているか確かめられなかったファイル。1 つでもあれば remove は空
+  unreadable: string[];
+  // remove の合計サイズ（バイト）
+  size: number;
+}
+
+// images/ の直下にある取り込み画像のうち、付箋フォルダの中のどのファイルにも名前が書かれていないものを探す。
+// サブフォルダのファイルも調べる（Vault のノートなどから使われていることがあるため）。
+// drafts は開いている付箋の保存していない編集
+export function findUnusedImages(folder: string, drafts: string[]): UnusedImages {
+  const result: UnusedImages = {remove: [], unreadable: [], size: 0};
+  const imagesFolder = path.join(folder, IMAGES_FOLDER);
+  let candidates: string[];
+  try {
+    if (realPathInside(folder, imagesFolder) === null) {
+      return result;
+    }
+    candidates = fs.readdirSync(imagesFolder).filter((name) => SAVED_IMAGE_NAME.test(name));
+  } catch {
+    // images/ がないとき
+    return result;
+  }
+  const unused = new Map(candidates.map((name) => [name.toLowerCase(), name]));
+  const forget = (text: string) => {
+    const lower = text.toLowerCase();
+    for (const key of unused.keys()) {
+      if (lower.includes(key)) {
+        unused.delete(key);
+      }
+    }
+  };
+  drafts.forEach(forget);
+
+  const visit = (dir: string, top: boolean) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, {withFileTypes: true});
+    } catch (error) {
+      // 調べる前になくなったフォルダは、使っていないとみなす
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        result.unreadable.push(path.relative(folder, dir) || path.basename(folder));
+      }
+      return;
+    }
+    for (const entry of entries) {
+      if (unused.size === 0) {
+        return;
+      }
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        // images/ の中の画像は、付箋ではない。リンクのフォルダはたどらない
+        if (!(top && entry.name === IMAGES_FOLDER)) {
+          visit(full, false);
+        }
+        continue;
+      }
+      try {
+        forget(readForSearch(full));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          result.unreadable.push(path.relative(folder, full));
+        }
+      }
+    }
+  };
+  visit(folder, true);
+
+  if (result.unreadable.length > 0) {
+    return result;
+  }
+  for (const name of unused.values()) {
+    const image = path.join(imagesFolder, name);
+    const stat = fs.lstatSync(image, {throwIfNoEntry: false});
+    if (stat?.isFile()) {
+      result.remove.push(image);
+      result.size += stat.size;
+    }
+  }
+  return result;
 }
 
 // 画像を、ゴミ箱を通さずに消す。消せなかったものを返す

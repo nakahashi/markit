@@ -8,6 +8,7 @@ const markitSettings = window.markitSettings;
 
 const selectFolder = () => markitSettings.selectFolder();
 const openFolder = () => markitSettings.openFolder();
+const cleanImages = () => markitSettings.cleanUnusedImages();
 // フォルダを開くボタンの名前は OS のファイルマネージャーに合わせる
 const openFolderLabel = navigator.userAgent.includes('Mac') ? 'Finder で表示' : 'エクスプローラーで表示';
 
@@ -68,6 +69,20 @@ function SettingsView() {
             />
           </div>
         </label>
+      </section>
+
+      <section className="group">
+        <div className="row">
+          <div className="row-label">
+            <span>使っていない画像</span>
+            <span className="description">どの付箋にも書かれていない、付箋に入れた画像を消します</span>
+          </div>
+          <div className="row-control">
+            <button type="button" className="button" id="clean-images" onClick={cleanImages}>
+              片付ける...
+            </button>
+          </div>
+        </div>
       </section>
     </main>
   );

@@ -7,7 +7,7 @@ import type {AppStatus, ImageInput, PostInit, PostState} from '../shared/types';
 import {devServerUrl} from './dev-server';
 import {formatDate} from './format-date';
 import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
-import {findPostImages, readHead, removeImages, saveImage, type PostImages} from './image-store';
+import {findPostImages, findUnusedImages, readHead, removeImages, saveImage, type PostImages} from './image-store';
 import {realPathInside} from './inside';
 
 // 開いている付箋1枚ぶんの情報
@@ -614,6 +614,64 @@ export default class PostManager {
     }
   }
 
+  // 使っていない取り込み画像を、確認してから消す。ゴミ箱を通さないので戻せない。
+  // 自動では消さず、設定の「片付ける...」を押したときだけ調べる
+  async cleanUnusedImages(parent?: BrowserWindow) {
+    const show = (options: Electron.MessageBoxOptions) => parent && !parent.isDestroyed()
+      ? dialog.showMessageBox(parent, options)
+      : dialog.showMessageBox(options);
+    const imagesFolder = path.join(this.folder, 'images');
+    const found = findUnusedImages(this.folder, allDrafts());
+    if (found.unreadable.length > 0) {
+      await show({
+        type: 'warning',
+        message: '読めないファイルがあるため、画像を片付けませんでした。',
+        detail: `使われている画像かもしれないので、何も消していません。\n${found.unreadable.join('\n')}`
+      });
+      return;
+    }
+    if (found.remove.length === 0) {
+      await show({type: 'info', message: '使っていない画像はありません。'});
+      return;
+    }
+    let response: number;
+    do {
+      ({response} = await show({
+        type: 'warning',
+        message: `使っていない画像 ${found.remove.length} 枚（${formatSize(found.size)}）を削除しますか？`,
+        detail: 'ゴミ箱には移さないので、元に戻せません。\n付箋やアーカイブのどのファイルにも名前が書かれていない画像です。',
+        buttons: ['削除', 'キャンセル', 'images フォルダを開く'],
+        defaultId: 1,
+        cancelId: 1
+      }));
+      if (response === 2) {
+        // 中を見たあとで、もう一度確認に戻る
+        await shell.openPath(imagesFolder);
+      }
+    } while (response === 2);
+    if (response !== 0) {
+      return;
+    }
+    // 確認しているあいだに付箋で使われたかもしれないので、消す直前に調べ直す
+    const latest = findUnusedImages(this.folder, allDrafts());
+    if (latest.unreadable.length > 0) {
+      await show({
+        type: 'warning',
+        message: '読めないファイルがあるため、画像を片付けませんでした。',
+        detail: `使われている画像かもしれないので、何も消していません。\n${latest.unreadable.join('\n')}`
+      });
+      return;
+    }
+    const left = removeImages(latest.remove);
+    await show(left.length > 0
+      ? {
+        type: 'error',
+        message: `画像 ${left.length} 枚を消せませんでした。`,
+        detail: left.map((image) => path.basename(image)).join('\n')
+      }
+      : {type: 'info', message: `使っていない画像 ${latest.remove.length} 枚を削除しました。`});
+  }
+
   // 確認してから付箋ファイルを削除して付箋を閉じる。ゴミ箱を通さないので戻せない。
   // 確認で「今後はこのダイアログを表示しない」を付けて削除したら、以後は確認しない。
   // 付箋に入れた画像も、ほかで使っていなければ一緒に消す
@@ -687,6 +745,15 @@ function saveImages(window: BrowserWindow, instance: Instance, images: ImageInpu
     });
   }
   return saved;
+}
+
+// 開いている付箋の、保存していない編集
+function allDrafts(): string[] {
+  return windows.map((window) => instances.get(window)?.draft).filter((draft) => draft !== undefined);
+}
+
+function formatSize(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.ceil(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 // 付箋に書かれている取り込み画像を、完全に削除するときに消すものと残すものに分ける

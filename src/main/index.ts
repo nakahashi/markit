@@ -46,7 +46,8 @@ const settingsWindow = new SettingsWindow({
   openFolder: () => void shell.openPath(postManager.folder),
   setConfirmPermanentDelete: (confirm) => {
     postManager.confirmPermanentDelete = confirm;
-  }
+  },
+  cleanUnusedImages: (parent) => postManager.cleanUnusedImages(parent ?? undefined)
 });
 settingsWindow.registerIpc(ipcMain);
 const updater = new Updater();
