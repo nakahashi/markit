@@ -1,7 +1,7 @@
 # PR と main への push で、Ubuntu で回せるチェック（typecheck・lint・build）を回す
 # Electron の E2E は macOS が必要で、ランナーの空き待ちが長く PR の関門に向かないので、ここでは回さない
 # E2E は手元で回す。CI の macOS で回したいときは e2e-mac.yml を手動で起動する。リリースのときは release.yml が全件を回す
-name: ci
+name: pr-check
 
 # パスフィルタは付けない。required check にしたとき、スキップされて待ち続ける状態を避けるため
 on:
