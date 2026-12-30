@@ -43,6 +43,8 @@ jobs:
         run: gh api -X POST "$REACTIONS_URL" -f content=eyes --silent || echo "::warning::👀 を付けられませんでした"
 
       # checkout より前に PR を確かめる。フォークからの PR と、ファクトリーのブランチでない PR はここで止める
+      # 自動で動いたときに PR がもう閉じていたら（ドラフトを外してすぐマージしたときなど）、失敗にせず、number を出さずに終わる
+      #   下のステップは number がなければ動かさない。/review で頼まれたときは、気付けるように失敗にする
       # 開始時刻は、最後の結果確認で使う
       - name: Resolve PR
         id: pr
@@ -50,6 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
@@ -58,6 +61,10 @@ jobs:
           head_ref=$(printf '%s' "$pr" | jq -r '.head.ref')
           head_sha=$(printf '%s' "$pr" | jq -r '.head.sha')
 
+          if [ "$state" != "open" ] && [ "$EVENT_NAME" = pull_request ]; then
+            echo "::notice::PR #$PR_NUMBER はもう閉じているので、レビューしません"
+            exit 0
+          fi
           if [ "$state" != "open" ]; then
             echo "::error::PR #$PR_NUMBER は開いていません（$state）"
             exit 1
@@ -78,6 +85,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.number
         with:
           ref: ${{ steps.pr.outputs.head_sha }}
           persist-credentials: false
@@ -89,6 +97,7 @@ jobs:
       # - .git/ にはアクションがトークンを置くので、読んでコメントに写すことがないように止める
       # - Stop フックは PR 側の npm の scripts を動かすことがあるので、フックも切る
       - name: Create settings for this runner
+        if: steps.pr.outputs.number
         run: |
           jq '{
               disableAllHooks: true,
@@ -112,6 +121,7 @@ jobs:
       # allowed_bots は、ファクトリーの PR を作るのが claude[bot] で、自動で動くときの起動者も bot になるため
       # restrict_untrusted_prs は既定（有効）のままにする。レビューでは PR のコードを動かさない
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        if: steps.pr.outputs.number
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
@@ -130,6 +140,7 @@ jobs:
       # 同じ github-actions[bot] が修正タスクの報告なども投稿するので、書き出しの文でレビューを見分ける
       # Claude のステップが失敗したときは、そこでジョブが落ちるので、このステップは動かさない（always() にしない）
       - name: Check result
+        if: steps.pr.outputs.number
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
