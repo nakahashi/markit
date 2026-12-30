@@ -48,7 +48,7 @@ Issue の「仮定してよいこと」に沿って妥当な仮定を置いて�
 
 #### 2a. 人に戻す
 
-1. Issue にコメントする。本文は `/tmp/` の下のファイルに書き、`gh issue comment $ARGUMENTS --body-file <ファイル>` で送る。次の形で書く
+1. Issue へのコメントを `/tmp/factory-implement/reply.md` に書く。投稿は、終わったあとにワークフローがする。次の形で書く
 
    ```markdown
    ファクトリーの実装タスクです。次の点が決まっていないため、実装を止めました。
@@ -132,12 +132,12 @@ Issue の「仮定してよいこと」に沿って妥当な仮定を置いて�
 
 ### 5. Issue に戻す
 
-1. Issue に PR の URL をコメントする。仮定したことがあれば、その要約も添える
+1. Issue へのコメントを `/tmp/factory-implement/reply.md` に書く。PR の URL と、仮定したことがあればその要約を入れる。投稿は、終わったあとにワークフローがする
 2. `needs-human` が付いていれば外す: `gh issue edit $ARGUMENTS --remove-label needs-human`
 3. Issue は閉じない。PR もドラフトのまま、マージしない
 
 ## 途中で止まったとき
 
 typecheck / lint / build がどうしても通らない、または実装の途中で手順 2 の条件に当たると分かった場合は、
-PR を作らず手順 2a と同じ形で Issue にコメントし（何を試して何が詰まったかも書く）、
+PR を作らず手順 2a と同じ形で Issue へのコメントを書き（何を試して何が詰まったかも書く）、
 `needs-human` を付ける（付いていれば付け直す）。
