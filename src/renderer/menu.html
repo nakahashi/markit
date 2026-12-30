@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8">
+    <!-- 使うものだけを許す。npm run dev で足りない分は electron.vite.config.ts で足す -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>markit</title>
+  </head>
+  <body>
+    <main class="menu">
+      <p class="empty">付箋はありません</p>
+      <button type="button" id="new-post">＋ 新しい付箋</button>
+      <button type="button" id="restore">↑ アーカイブから戻す<span class="arrow">▸</span></button>
+      <button type="button" id="settings">⚙ 設定...</button>
+      <button type="button" id="quit">⏻ 終了</button>
+    </main>
+
+    <script type="module" src="./menu.ts"></script>
+  </body>
+</html>

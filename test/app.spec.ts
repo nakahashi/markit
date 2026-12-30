@@ -13,8 +13,16 @@ const isMac = process.platform === 'darwin';
 const [TEXT_START, TEXT_END, LINE_END] = isMac
   ? ['Meta+ArrowUp', 'Meta+ArrowDown', 'Meta+ArrowRight'] : ['Control+Home', 'Control+End', 'End'];
 
+// 付箋のウィンドウの数（Windows で付箋がないときに出るメニューのウィンドウは数えない）
 const windowCount = (app: ElectronApplication) =>
-  app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length);
+  app.evaluate(({BrowserWindow}) =>
+    BrowserWindow.getAllWindows().filter((w) => !w.webContents.getURL().endsWith('/menu.html')).length);
+
+// Windows で付箋がないときに出るメニューのウィンドウの状態。なければ null
+const menuWindowState = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) => {
+  const window = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('/menu.html'));
+  return window ? {visible: window.isVisible(), minimized: window.isMinimized()} : null;
+});
 
 // メインプロセスで、ブラウザで開こうとした URL を記録しておく場所
 declare global {
@@ -91,6 +99,42 @@ test.describe('付箋が無いとき', () => {
     expect(await windowCount(app)).toBe(0);
     expect(fs.readdirSync(postsDir)).toEqual([]);
     await app.close();
+  });
+});
+
+test.describe('付箋がないときのメニューのウィンドウ', () => {
+  test.skip(process.platform !== 'win32', 'タスクバーに残すのは Windows だけのため');
+
+  test('最後の付箋をアーカイブすると、最小化した状態で用意すること', async ({app, post: _post, postsDir}) => {
+    // 付箋があるあいだは出ない
+    expect(await menuWindowState(app)).toBeNull();
+
+    await app.evaluate(({ipcMain, BrowserWindow}) => {
+      ipcMain.emit('archive-post', {sender: BrowserWindow.getAllWindows()[0].webContents});
+    });
+    // 最後の付箋を片付けると、最小化した状態で用意する
+    await expect.poll(() => menuWindowState(app)).toEqual({visible: true, minimized: true});
+    expect(await windowCount(app)).toBe(0);
+    expect(fs.readdirSync(postsDir)).toContain('archive');
+  });
+
+  test.describe('付箋がないまま起動したとき', () => {
+    test.use({initialPosts: {}});
+
+    test('メニューのウィンドウを表示し、「新しい付箋」で消えること', async ({launch, postsDir}, testInfo) => {
+      // 以前から使っている人の起動にして、使い方の付箋を作らせない
+      fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+      fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({posts: {}}));
+      const app = await launch();
+      await expect.poll(() => menuWindowState(app)).toEqual({visible: true, minimized: false});
+
+      const menu = app.windows().find((page) => page.url().endsWith('/menu.html'))!;
+      await menu.locator('#new-post').click();
+      await expect.poll(() => windowCount(app)).toBe(1);
+      await expect.poll(() => menuWindowState(app)).toBeNull();
+      expect(fs.readdirSync(postsDir)).toEqual(['post_0.md']);
+      await app.close();
+    });
   });
 });
 
@@ -1861,7 +1905,7 @@ const menuAccelerator = (app: ElectronApplication, label: string) =>
 
 // 付箋の画面（設定の画面は除く）
 const postPages = (app: ElectronApplication) =>
-  app.windows().filter((page) => !page.url().endsWith('/settings.html'));
+  app.windows().filter((page) => !page.url().endsWith('/settings.html') && !page.url().endsWith('/menu.html'));
 
 // 内容が content の付箋の画面を探す
 const findPost = async (app: ElectronApplication, content: string) => {

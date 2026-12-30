@@ -6,6 +6,7 @@ import path from 'path';
 import {devServerUrl} from './dev-server';
 import PostManager, {type NewPostExtension} from './post-manager';
 import {handlePostImage, registerPostImageScheme} from './post-image';
+import MenuWindow from './menu-window';
 import SettingsWindow from './settings-window';
 import Updater from './updater';
 import type {AppStatus} from '../shared/types';
@@ -50,6 +51,14 @@ const settingsWindow = new SettingsWindow({
   cleanUnusedImages: (parent) => postManager.cleanUnusedImages(parent ?? undefined)
 });
 settingsWindow.registerIpc(ipcMain);
+// Windows で付箋が 1 枚もないときも、タスクバーに残ってメニューを選べるようにするウィンドウ
+const menuWindow = new MenuWindow({
+  newPost: () => addPost('md'),
+  showRestoreMenu: (window) => Menu.buildFromTemplate(restoreMenu().submenu as MenuItemConstructorOptions[]).popup({window}),
+  openSettings: () => settingsWindow.open(),
+  quit: () => app.quit()
+});
+menuWindow.registerIpc(ipcMain);
 const updater = new Updater();
 let watcher: FSWatcher | null = null;
 // ガベージコレクションで消えないよう参照を持っておく
@@ -81,10 +90,24 @@ app.on('ready', () => {
   postManager.onArchiveChange = updateMenu;
   postManager.onSettingsChange = saveStatus;
   postManager.onContextMenu = showPostMenu;
+  if (process.platform === 'win32') {
+    // 付箋が開いたらメニューのウィンドウを消し、最後の付箋がなくなったら、最小化した状態で用意する
+    postManager.onOpenCountChange = () => {
+      if (postManager.openCount > 0) {
+        menuWindow.dismiss();
+      } else {
+        menuWindow.prepare(false);
+      }
+    };
+  }
   updater.onStateChange = updateMenu;
   handlePostImage(() => postManager.folder);
   denyPermissions();
   postManager.start(status, firstRun);
+  // 付箋が 0 枚で起動したときは、起動したことが分かるよう表示する
+  if (process.platform === 'win32' && postManager.openCount === 0) {
+    menuWindow.prepare(true);
+  }
 
   if (process.platform !== 'darwin') {
     tray = new Tray(path.join(__dirname, '../../icons/tray.png'));

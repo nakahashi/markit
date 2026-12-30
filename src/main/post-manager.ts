@@ -70,6 +70,8 @@ export default class PostManager {
   folder = '';
   // 表示待ちの付箋の数が変わったときに呼ばれる
   onWaitingChange: () => void = () => {};
+  // 開いている付箋の数が変わったときに呼ばれる
+  onOpenCountChange: () => void = () => {};
   // 付箋として開けないファイルが変わったときに呼ばれる。続けて何度も呼ばれることがある
   onUnopenableChange: () => void = () => {};
   // アーカイブフォルダの中身を変えたときに呼ばれる
@@ -140,6 +142,7 @@ export default class PostManager {
     ensureFolder(this.folder);
 
     openAll(this);
+    this.onOpenCountChange();
     this.onWaitingChange();
     this.onSettingsChange();
   }
@@ -174,6 +177,11 @@ export default class PostManager {
       archiveNoticeShown: this.#archiveNoticeShown,
       posts: Object.fromEntries(posts)
     };
+  }
+
+  // 開いている付箋の数
+  get openCount(): number {
+    return windows.length;
   }
 
   // 表示している付箋が上限に達しているか
@@ -336,6 +344,7 @@ export default class PostManager {
     }
 
     windows.push(window);
+    this.onOpenCountChange();
 
     instance.path = fullPath;
     instances.set(window, instance);
@@ -412,6 +421,7 @@ export default class PostManager {
         this.#all.delete(file);
       }
       this.#openWaiting();
+      this.onOpenCountChange();
     });
   }
 

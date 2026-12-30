@@ -20,7 +20,8 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           index: path.resolve(__dirname, 'src/preload/index.ts'),
-          settings: path.resolve(__dirname, 'src/preload/settings.ts')
+          settings: path.resolve(__dirname, 'src/preload/settings.ts'),
+          menu: path.resolve(__dirname, 'src/preload/menu.ts')
         }
       }
     }
@@ -37,7 +38,8 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           index: path.resolve(__dirname, 'src/renderer/index.html'),
-          settings: path.resolve(__dirname, 'src/renderer/settings.html')
+          settings: path.resolve(__dirname, 'src/renderer/settings.html'),
+          menu: path.resolve(__dirname, 'src/renderer/menu.html')
         }
       }
     }
