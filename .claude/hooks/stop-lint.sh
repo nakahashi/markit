@@ -19,8 +19,15 @@ if ! git status --porcelain --untracked-files=all |
 fi
 
 # mise 管理の node / npm を使えるようにする
-if ! command -v npm >/dev/null 2>&1 && [ -d "$HOME/.local/share/mise/shims" ]; then
-  export PATH="$HOME/.local/share/mise/shims:$PATH"
+if ! command -v npm >/dev/null 2>&1; then
+  shims="$HOME/.local/share/mise/shims"
+  # Windows (Git Bash) では置き場所が違う。PATH に入れるため /c/... の形に直す
+  if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath >/dev/null 2>&1; then
+    shims="$(cygpath -u "$LOCALAPPDATA")/mise/shims"
+  fi
+  if [ -d "$shims" ]; then
+    export PATH="$shims:$PATH"
+  fi
 fi
 
 if ! output=$(npm run --silent lint 2>&1 && npm run --silent typecheck 2>&1); then
