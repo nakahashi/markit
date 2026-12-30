@@ -7,6 +7,9 @@ import {realPathInside} from './inside';
 // 付箋に入れた画像を置く、付箋フォルダの下のフォルダ
 const IMAGES_FOLDER = 'images';
 
+// アーカイブした付箋を置く、付箋フォルダの下のフォルダ
+const ARCHIVE_FOLDER = 'archive';
+
 // 付箋の内容に書かれた、アプリが付ける形の名前の画像。自分で置いた画像を消さないよう、この形のものだけを片付ける
 const SAVED_IMAGE = /images[/\\](\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico))(?!\w)/gi;
 
@@ -208,9 +211,16 @@ export function findUnusedImages(folder: string, drafts: string[]): UnusedImages
   };
   drafts.forEach(forget);
 
+  // 調べたフォルダの実体のパス。archive/ が付箋フォルダ自身へのリンクなどのとき、同じフォルダを繰り返し調べない
+  const visited = new Set<string>();
   const visit = (dir: string, top: boolean) => {
     let entries: fs.Dirent[];
     try {
+      const real = fs.realpathSync(dir);
+      if (visited.has(real)) {
+        return;
+      }
+      visited.add(real);
       entries = fs.readdirSync(dir, {withFileTypes: true});
     } catch (error) {
       // 調べる前になくなったフォルダは、使っていないとみなす
@@ -224,8 +234,21 @@ export function findUnusedImages(folder: string, drafts: string[]): UnusedImages
         return;
       }
       const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        // images/ の中の画像は、付箋ではない。リンクのフォルダはたどらない
+      let isDirectory = entry.isDirectory();
+      // archive/ だけは、フォルダへのリンクでもリンク先をたどる（それ以外のリンクのフォルダはたどらない）
+      if (top && entry.name === ARCHIVE_FOLDER && entry.isSymbolicLink()) {
+        try {
+          isDirectory = fs.statSync(full).isDirectory();
+        } catch (error) {
+          // リンク先がないときは、使っていないとみなす
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            result.unreadable.push(path.relative(folder, full));
+          }
+          continue;
+        }
+      }
+      if (isDirectory) {
+        // images/ の中の画像は、付箋ではない
         if (!(top && entry.name === IMAGES_FOLDER)) {
           visit(full, false);
         }
