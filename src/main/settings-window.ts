@@ -9,9 +9,10 @@ export interface SettingsHandlers {
   selectFolder: () => Promise<void>;
   openFolder: () => void;
   setConfirmPermanentDelete: (confirm: boolean) => void;
+  cleanUnusedImages: (parent: BrowserWindow | null) => Promise<void>;
 }
 
-const CONTENT_SIZE = {width: 520, height: 193};
+const CONTENT_SIZE = {width: 520, height: 264};
 
 // 設定のウィンドウ。開くのは 1 枚だけで、開いているときにもう一度開こうとしたら前に出す
 export default class SettingsWindow {
@@ -39,6 +40,11 @@ export default class SettingsWindow {
     ipcMain.on('settings:open-folder', (e) => {
       if (fromSettings(e.sender)) {
         this.#handlers.openFolder();
+      }
+    });
+    ipcMain.on('settings:clean-unused-images', (e) => {
+      if (fromSettings(e.sender)) {
+        void this.#handlers.cleanUnusedImages(this.#window);
       }
     });
     ipcMain.on('settings:set-confirm-permanent-delete', (e, confirm: unknown) => {

@@ -7,6 +7,7 @@ const api = {
   // 付箋フォルダを選ぶダイアログを出す。選んだら付箋フォルダを変え、変わった設定が onChanged に届く
   selectFolder: () => ipcRenderer.send('settings:select-folder'),
   openFolder: () => ipcRenderer.send('settings:open-folder'),
+  cleanUnusedImages: () => ipcRenderer.send('settings:clean-unused-images'),
   setConfirmPermanentDelete: (confirm: boolean) => ipcRenderer.send('settings:set-confirm-permanent-delete', confirm),
   // 設定の画面の外（削除の確認ダイアログなど）で設定が変わったときにも届く
   onChanged: (callback: (settings: Settings) => void) => {
