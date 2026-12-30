@@ -1,10 +1,10 @@
 ---
 name: write-release-notes
-description: markit の次の版のリリースノートを書き、バージョンを上げる PR を作る。GitHub Actions の release-prepare.yml が起動する。
+description: markit の次の版のリリースノートと、バージョンを上げる PR の本文を書く。GitHub Actions の release-prepare.yml が起動する。
 disable-model-invocation: true
 ---
 
-# リリースノートを書いて PR を作る
+# リリースノートを書く
 
 GitHub Actions（Ubuntu）の上で、人と対話できない状態で動く。`<タグ>`（例: `v0.1.2`）と `<前のタグ>` は起動したときに渡される。
 バージョンの書き換えは済んでいて、ブランチ `release/<タグ>` にいる。書くのは `docs/releases/<タグ>.md` と PR の本文の一部だけ。
@@ -67,13 +67,9 @@ PR の説明だけで書かず、利用者から見てどう変わるかを差�
 
 `/tmp/release-prepare/pr-body.md` の `<!-- omitted -->` を、ノートに載せなかった PR の一覧（`- #番号 題名: 載せない理由`。なければ「なし」）に置き換える。ほかは変えない。
 
-## 5. PR を作る
+## 5. 終わる
 
-次の 4 つを、1 つずつ、このとおりの文字で順に実行する。許可しているのはこの形だけなので、引数を足したり `&&` でつないだりしない。
-
-1. `git add docs/releases/<タグ>.md`
-2. `git commit -F /tmp/release-prepare/commit-message.txt`
-3. `git push origin release/<タグ>`
-4. `gh pr create --base main --head release/<タグ> --fill --body-file /tmp/release-prepare/pr-body.md`
+ノートと PR の本文を書き終えたら、そのまま終わる。コミット・push・PR の作成は、終わったときにワークフローのスクリプト（`.github/scripts/release-pr.sh`）がするので、`git` や `gh` は使わない。
+書き足りないものがあると、スクリプトが理由を伝えて続きを求めるので、直してから終わる。
 
 マージ、タグの作成、リリースの公開はしない。

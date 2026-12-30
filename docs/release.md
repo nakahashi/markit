@@ -4,7 +4,7 @@ macOS（Apple Silicon）版と Windows（x64）版を GitHub Releases に置く�
 
 GitHub の画面だけで進められます。使うワークフローは 2 つで、どちらも Actions の画面の Run workflow で起動します。起動できるのはオーナーだけです。
 
-- [release-prepare](https://github.com/nakahashi/markit/actions/workflows/release-prepare.yml): バージョンを上げ、Claude がリリースノートを書いて、PR を作る
+- [release-prepare](https://github.com/nakahashi/markit/actions/workflows/release-prepare.yml): バージョンを上げ、Claude がリリースノートを書く。書き終わると、スクリプトがコミットして PR を作る
 - [release](https://github.com/nakahashi/markit/actions/workflows/release.yml): main をテスト・ビルドして公開する
 
 main は CI（`ci-passed`）を通った変更だけを受け付けるので、バージョンを上げる変更も PR で入れます。
@@ -78,7 +78,9 @@ npx electron-fuses read --app lib/bin/markit-darwin-arm64/markit.app   # Fuses �
 
 ### 準備をやり直したい
 
-PR を閉じ、`release/v*` のブランチを GitHub の画面で消してから、release-prepare をもう一度起動します。
+もう PR ができていて中身に問題がなければ、やり直さずにその PR をマージします。同じ版の準備をもう一度起動すると、ブランチが残っているので失敗します。
+
+やり直すときは、PR を閉じ、`release/v*` のブランチを GitHub の画面で消してから、release-prepare をもう一度起動します。
 準備の途中で失敗したときも、ブランチが残っていれば消します。
 
 ### 公開したリリースを取り下げたい
