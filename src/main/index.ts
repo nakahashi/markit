@@ -35,7 +35,13 @@ if (app.isPackaged) {
 if (process.platform !== 'darwin' && !app.requestSingleInstanceLock()) {
   app.exit();
 }
-app.on('second-instance', () => postManager.showAll());
+app.on('second-instance', () => {
+  postManager.showAll();
+  // 付箋がないと何も起きないように見えるので、かわりにメニューのウィンドウを前に出す
+  if (process.platform === 'win32' && postManager.openCount === 0) {
+    menuWindow.prepare(true);
+  }
+});
 
 registerPostImageScheme();
 

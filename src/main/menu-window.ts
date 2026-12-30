@@ -20,6 +20,8 @@ export default class MenuWindow {
   #window: BrowserWindow | null = null;
   #handlers: MenuHandlers;
   #quitting = false;
+  // 読み込みが終わったときに表示するか（false なら最小化する）
+  #visible = false;
 
   constructor(handlers: MenuHandlers) {
     this.#handlers = handlers;
@@ -59,7 +61,8 @@ export default class MenuWindow {
   }
 
   // 付箋が 0 枚になったので、タスクバーに残るウィンドウを用意する。
-  // visible が false のときは、作業の邪魔をしないよう最小化した状態にする。すでにあれば何もしない
+  // visible が false のときは、作業の邪魔をしないよう最小化した状態にする。
+  // すでにあれば、visible が true のときだけ前に出す
   prepare(visible: boolean) {
     // 終了で付箋が閉じていくときに、ウィンドウを作らない
     if (this.#quitting) {
@@ -67,6 +70,8 @@ export default class MenuWindow {
     }
     if (this.#window) {
       if (visible) {
+        // 読み込みの途中なら、終わったときに最小化しないようにする
+        this.#visible = true;
         if (this.#window.isMinimized()) {
           this.#window.restore();
         }
@@ -87,6 +92,7 @@ export default class MenuWindow {
       }
     });
     this.#window = window;
+    this.#visible = visible;
     // Windows でもメニューのショートカットを使えるよう、メニューは外さずに隠す
     window.setMenuBarVisibility(false);
     // メニューバーの高さを足して開くので、隠した分だけ余る高さを戻す
@@ -99,7 +105,7 @@ export default class MenuWindow {
       void window.loadFile(path.join(__dirname, '../renderer/menu.html'));
     }
     window.once('ready-to-show', () => {
-      if (visible) {
+      if (this.#visible) {
         window.show();
       } else {
         // 表示せずに最小化すると、タスクバーにだけ出る

@@ -51,16 +51,21 @@ test.describe('ウィンドウの名前', () => {
   });
 });
 
+// 動いているアプリをもう一度起動し、2 つ目が終わるのを待って終了コードを返す
+const launchSecond = async (appDir: string, userData: string) => {
+  const second = spawn(electronPath as unknown as string, [
+    '-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${userData}`
+  ], {stdio: 'ignore'});
+  return await new Promise((resolve) => second.once('exit', resolve));
+};
+
 test('もう一度起動すると、2 つ目はすぐに終わり、開いている付箋を前に出すこと', async ({app, post: _post, appDir}, testInfo) => {
   test.skip(isMac, 'macOS では OS が 1 つしか起動しないため');
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].minimize());
   await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(true);
 
   const userData = testInfo.outputPath('user-data');
-  const second = spawn(electronPath as unknown as string, [
-    '-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${userData}`
-  ], {stdio: 'ignore'});
-  expect(await new Promise((resolve) => second.once('exit', resolve))).toBe(0);
+  expect(await launchSecond(appDir, userData)).toBe(0);
 
   await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(false);
   expect(await windowCount(app)).toBe(1);
@@ -106,18 +111,29 @@ test.describe('付箋が無いとき', () => {
 test.describe('付箋がないときのメニューのウィンドウ', () => {
   test.skip(process.platform !== 'win32', 'タスクバーに残すのは Windows だけのため');
 
+  const archivePost = (app: ElectronApplication) => app.evaluate(({ipcMain, BrowserWindow}) => {
+    const postWindow = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().endsWith('/menu.html'))!;
+    ipcMain.emit('archive-post', {sender: postWindow.webContents});
+  });
+
   test('最後の付箋をアーカイブすると、最小化した状態で用意すること', async ({app, post: _post, postsDir}) => {
     // 付箋があるあいだは出ない
     expect(await menuWindowState(app)).toBeNull();
 
-    await app.evaluate(({ipcMain, BrowserWindow}) => {
-      const postWindow = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().endsWith('/menu.html'))!;
-      ipcMain.emit('archive-post', {sender: postWindow.webContents});
-    });
+    await archivePost(app);
     // 最後の付箋を片付けると、最小化した状態で用意する（最小化しているあいだ、isVisible() は false を返す）
     await expect.poll(() => menuWindowState(app)).toEqual({visible: false, minimized: true});
     expect(await windowCount(app)).toBe(0);
     expect(fs.readdirSync(postsDir)).toContain('archive');
+  });
+
+  test('もう一度起動すると、最小化したメニューのウィンドウを前に出すこと', async ({app, post: _post, appDir}, testInfo) => {
+    await archivePost(app);
+    await expect.poll(() => menuWindowState(app)).toEqual({visible: false, minimized: true});
+
+    expect(await launchSecond(appDir, testInfo.outputPath('user-data'))).toBe(0);
+    await expect.poll(() => menuWindowState(app)).toEqual({visible: true, minimized: false});
+    expect(await windowCount(app)).toBe(0);
   });
 
   test.describe('付箋がないまま起動したとき', () => {
