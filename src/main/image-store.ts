@@ -239,11 +239,10 @@ export function findUnusedImages(folder: string, drafts: string[]): UnusedImages
       if (top && entry.name === ARCHIVE_FOLDER && entry.isSymbolicLink()) {
         try {
           isDirectory = fs.statSync(full).isDirectory();
-        } catch (error) {
-          // リンク先がないときは、使っていないとみなす
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            result.unreadable.push(path.relative(folder, full));
-          }
+        } catch {
+          // リンク自体はあるので、リンク先が見つからないときも読めなかったものとして扱う
+          // （未接続のドライブなどにアーカイブがあると、使っている画像を消してしまうため）
+          result.unreadable.push(path.relative(folder, full));
           continue;
         }
       }
