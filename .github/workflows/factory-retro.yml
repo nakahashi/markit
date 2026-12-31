@@ -1,0 +1,160 @@
+# ファクトリーの動きを振り返り、Claude が指示書（CLAUDE.md・docs・スキル）の改善案を PR にする
+# 手動（Actions の画面の Run workflow）でだけ起動する。定期実行にしないのは、見ていない間に PR が溜まらないようにするため
+# 改善案がなければ PR は作らず、実行結果の画面に報告だけを出す。PR のマージは人がやる
+# 手順は .claude/skills/retro/SKILL.md
+name: factory-retro
+
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: '対象期間の開始日（例: 2027-01-15、日本時間）。空なら、前回成功した retro から'
+        type: string
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: factory-retro
+  cancel-in-progress: false
+
+jobs:
+  # push と PR の作成は、release-prepare.yml と同じく、claude-code-action の中の Stop フックで、Claude GitHub App のトークンを使ってする
+  # id-token: write は、そのトークンを OIDC で受け取るために要る
+  retro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+      id-token: write
+    steps:
+      # 公開リポジトリなので、オーナー本人が main で起動したときだけ進める
+      - name: Check trigger
+        env:
+          ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ "$ACTOR" != "$OWNER" ]; then
+            echo "::error::振り返りを起動できるのは $OWNER だけです"
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::main で起動してください（今は $GITHUB_REF）"
+            exit 1
+          fi
+
+      # 失敗した実行は前回に数えない。前回がなければ（または履歴が消えていれば）、はじめからを対象にする
+      - name: Resolve period
+        id: period
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SINCE: ${{ inputs.since }}
+        run: |
+          if [ -n "$SINCE" ]; then
+            if ! [[ "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ! epoch=$(date -d "$SINCE 00:00 +0900" +%s); then
+              echo "::error::開始日は 2027-01-15 の形で書いてください"
+              exit 1
+            fi
+            since=$(date -u -d "@$epoch" +%Y-%m-%dT%H:%M:%SZ)
+          else
+            since=$(gh run list -R "$REPO" --workflow factory-retro.yml --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty')
+            since=${since:-2020-01-01T00:00:00Z}
+          fi
+          echo "対象期間: $since から"
+          echo "since=$since" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Claude には gh を許さず、材料をここで集める。直してよいファイルの写しも作る（理由は retro-pr.sh）
+      - name: Collect materials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SINCE: ${{ steps.period.outputs.since }}
+        run: |
+          bash .github/scripts/retro-collect.sh "$SINCE"
+          mkdir -p /tmp/factory-retro/edit/docs
+          cp CLAUDE.md /tmp/factory-retro/edit/
+          cp docs/*.md /tmp/factory-retro/edit/docs/
+          cp -R .claude/skills /tmp/factory-retro/edit/skills
+
+      # 書けるのは、写しと報告だけ。それ以外は default モードなので拒否になる。Bash は許さない
+      # .git/ にはアクションがトークンを置くので、読んで報告に写すことがないように止める
+      # --setting-sources user は、git push を ask にしている .claude/settings.json と、lint を回す Stop フックを読ませないため
+      #   スキルも自動では読まれないので、ファイルを読むように頼む（release-prepare.yml と同じ）
+      - name: Look back
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          settings: |
+            {
+              "hooks": {
+                "Stop": [
+                  {
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "bash \"$GITHUB_WORKSPACE/.github/scripts/retro-pr.sh\" factory/retro-${{ github.run_id }}-${{ github.run_attempt }}",
+                        "timeout": 120
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          prompt: |
+            .claude/skills/retro/SKILL.md を読み、手順のとおりに進めてください。
+            対象期間は ${{ steps.period.outputs.since }}（UTC）からです。
+          claude_args: >-
+            --setting-sources user
+            --max-turns 80
+            --permission-mode default
+            --allowedTools
+            "Read(./**),Glob(./**),Grep(./**),Read(//tmp/factory-retro/**),Glob(//tmp/factory-retro/**),Grep(//tmp/factory-retro/**)"
+            "Edit(//tmp/factory-retro/edit/**),Write(//tmp/factory-retro/edit/**)"
+            "Edit(//tmp/factory-retro/report.md),Write(//tmp/factory-retro/report.md)"
+            --disallowedTools
+            "Read(./.git/**)"
+
+      # PR も「提案なし」の報告もないまま、緑で終わらせない。失敗した回は次の対象期間の起点にもならない
+      # 途中で失敗しても、書き終えた報告があれば画面に出す
+      - name: Check result
+        if: ${{ !cancelled() && steps.claude.outcome != 'skipped' }}
+        env:
+          BRANCH: factory/retro-${{ github.run_id }}-${{ github.run_attempt }}
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          dir=/tmp/factory-retro
+          result=$(cat "$dir/result" 2> /dev/null || true)
+          url=''
+          if [ "$result" = pr ]; then
+            url=$(gh pr list -R "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
+          fi
+          {
+            if [ -n "$url" ]; then printf '**改善案の PR: %s**\n\n' "$url"; fi
+            cat "$dir/report.md" 2> /dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$result" = none ]; then
+            echo "改善案はありませんでした"
+            exit 0
+          fi
+          if [ -n "$url" ]; then
+            echo "PR を作りました: $url"
+            exit 0
+          fi
+          echo "PR の作成の記録:"
+          cat "$dir/publish.log" 2> /dev/null || echo "（なし。スクリプトが動いていないか、途中で止まりました）"
+          echo "Claude が使おうとして拒否されたツール:"
+          jq -c '.[] | select(.type == "result") | .permission_denials[]? | {tool_name, tool_input: (.tool_input | tostring | .[:300])}' "$EXECUTION_FILE" || true
+          echo "::error::改善案の PR も「提案なし」の報告もできていません"
+          exit 1
