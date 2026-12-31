@@ -75,6 +75,73 @@ test('もう一度起動すると、2 つ目はすぐに終わり、開いてい
   expect(fs.existsSync(path.join(userData, 'status.json'))).toBe(false);
 });
 
+test.describe('タスクバーの右クリックメニューからの操作', () => {
+  test.skip(isMac, 'macOS では引数を見ないため');
+
+  const settingsOpen = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) =>
+    BrowserWindow.getAllWindows().some((w) => !w.isDestroyed() && w.webContents.getURL().endsWith('/settings.html')));
+
+  const launchWith = (appDir: string, userData: string, ...args: string[]) => {
+    const child = spawn(electronPath as unknown as string, [
+      '-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${userData}`, ...args
+    ], {stdio: 'ignore'});
+    return new Promise((resolve) => child.once('exit', resolve));
+  };
+
+  test('動いているときに「新しい付箋」を選ぶと、付箋が増えること', async ({app, post: _post, appDir}, testInfo) => {
+    expect(await windowCount(app)).toBe(1);
+    expect(await launchWith(appDir, testInfo.outputPath('user-data'), '--markit-task=new-post')).toBe(0);
+    await expect.poll(() => windowCount(app)).toBe(2);
+  });
+
+  test('動いているときに「設定」を選ぶと、設定のウィンドウが開くこと', async ({app, post: _post, appDir}, testInfo) => {
+    expect(await settingsOpen(app)).toBe(false);
+    expect(await launchWith(appDir, testInfo.outputPath('user-data'), '--markit-task=settings')).toBe(0);
+    await expect.poll(() => settingsOpen(app)).toBe(true);
+    expect(await windowCount(app)).toBe(1);
+  });
+
+  test('動いているときに「終了」を選ぶと、終了すること', async ({app, post: _post, appDir}, testInfo) => {
+    const closed = new Promise((resolve) => app.process().once('exit', resolve));
+    expect(await launchWith(appDir, testInfo.outputPath('user-data'), '--markit-task=quit')).toBe(0);
+    await closed;
+  });
+
+  test('決めた項目以外の引数では、普通にもう一度起動したときと同じ動きをすること', async ({app, post: _post, appDir}, testInfo) => {
+    await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].minimize());
+    await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(true);
+    expect(await launchWith(appDir, testInfo.outputPath('user-data'), '--markit-task=unknown')).toBe(0);
+    await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(false);
+    expect(await windowCount(app)).toBe(1);
+  });
+
+  test('動いていないときに「新しい付箋」を選ぶと、起動してから付箋が増えること', async ({launch: _launch, appDir, postsDir}, testInfo) => {
+    const {_electron: electron} = await import('@playwright/test');
+    const app = await electron.launch({
+      args: ['-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`, '--markit-task=new-post']
+    });
+    await expect.poll(() => windowCount(app)).toBe(2);
+    expect(fs.readdirSync(postsDir).filter((f) => f !== 'archive').length).toBe(2);
+    await app.close();
+  });
+
+  test('動いていないときに「設定」を選ぶと、起動してから設定のウィンドウが開くこと', async ({launch: _launch, appDir}, testInfo) => {
+    const {_electron: electron} = await import('@playwright/test');
+    const app = await electron.launch({
+      args: ['-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`, '--markit-task=settings']
+    });
+    await expect.poll(() => settingsOpen(app)).toBe(true);
+    await app.close();
+  });
+
+  test('動いていないときに「終了」を選ぶと、付箋を表示せず、状態ファイルも書かないこと', async ({appDir, postsDir}, testInfo) => {
+    const userData = testInfo.outputPath('user-data');
+    expect(await launchWith(appDir, userData, '--markit-task=quit')).toBe(0);
+    expect(fs.existsSync(path.join(userData, 'status.json'))).toBe(false);
+    expect(fs.readdirSync(postsDir)).toEqual(['post_0.txt']);
+  });
+});
+
 test.describe('付箋が無いとき', () => {
   test.use({initialPosts: {}});
 

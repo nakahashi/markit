@@ -9,6 +9,7 @@ import {handlePostImage, registerPostImageScheme} from './post-image';
 import MenuWindow from './menu-window';
 import SettingsWindow from './settings-window';
 import Updater from './updater';
+import {parseTask, taskArgument, TASKS, type Task} from './task';
 import type {AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
@@ -35,13 +36,39 @@ if (app.isPackaged) {
 if (process.platform !== 'darwin' && !app.requestSingleInstanceLock()) {
   app.exit();
 }
-app.on('second-instance', () => {
+// タスクバーの右クリックメニューから選んだ操作で起動したか。動いていないときの「終了」は、何も開かず保存もせずに終える
+const startupTask = process.platform === 'darwin' ? null : parseTask(process.argv);
+if (startupTask === 'quit') {
+  app.exit();
+}
+app.on('second-instance', (_event, argv) => {
+  const task = parseTask(argv);
+  if (task) {
+    // メニューのウィンドウが前に出ていても、操作の邪魔にならないようそのままにする
+    runTask(task);
+    return;
+  }
   postManager.showAll();
   // 付箋がないと何も起きないように見えるので、かわりにメニューのウィンドウを前に出す
   if (process.platform === 'win32' && postManager.openCount === 0) {
     menuWindow.prepare(true);
   }
 });
+
+// トレイのメニューの同じ項目と同じ動きをする
+function runTask(task: Task) {
+  switch (task) {
+    case 'new-post':
+      addPost('md');
+      break;
+    case 'settings':
+      settingsWindow.open();
+      break;
+    case 'quit':
+      app.quit();
+      break;
+  }
+}
 
 registerPostImageScheme();
 
@@ -124,6 +151,22 @@ app.on('ready', () => {
   updateMenu();
 
   watchFolder();
+
+  // dev では execPath が electron 本体になり、選んでも markit が起動しないので、配布版だけに出す
+  if (process.platform === 'win32' && app.isPackaged) {
+    app.setUserTasks(TASKS.map(({task, title, description}) => ({
+      program: process.execPath,
+      arguments: taskArgument(task),
+      iconPath: process.execPath,
+      iconIndex: 0,
+      title,
+      description
+    })));
+  }
+  // ピン留めから動いていないときに選んだ操作は、起動してから行う（macOS では引数を見ない）
+  if (process.platform !== 'darwin' && startupTask) {
+    runTask(startupTask);
+  }
 });
 
 app.on('before-quit', () => {
