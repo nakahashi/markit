@@ -7,6 +7,8 @@
 # - runs.json: 期間中のファクトリーの実行
 # - failures.txt: 失敗した実行のエラーと、Claude が止まった理由
 # - stats.json: 報告に載せる数字
+# - past-retros.json: これまでの振り返りの Issue（新しい 5 件）と、そこでのオーナーの返事
+# - changes.txt: 期間中の指示書とワークフローの変更。リポジトリの中で動かし、履歴が要る（checkout は fetch-depth: 0）
 set -euo pipefail
 
 since=$1
@@ -107,6 +109,32 @@ jq -n --arg since "$since" --slurpfile prs "$dir/prs.json" --slurpfile runs "$di
     }
   | . + {prCreationRatePercent: rate(.issuesWithPr; .issuesImplemented), mergeRatePercent: rate(.prsMerged; .prsCreated)}
 ' > "$dir/stats.json"
+
+# --- これまでの振り返り ---
+# 採用しなかった提案を、また出さないようにする。Issue は factory-retro.yml が github.token で作るので、作者で絞れる
+gh api --paginate "repos/$REPO/issues?creator=github-actions%5Bbot%5D&state=all&per_page=100" \
+  | jq -s '[add[]? | select((.pull_request | not) and (.title | startswith("ファクトリーの振り返り ")))
+      | {number, title, url: .html_url, state, stateReason: .state_reason, createdAt: .created_at, body}] | .[:5]' > "$tmp/retros.json"
+: > "$tmp/retros.jsonl"
+while read -r number; do
+  comments "repos/$REPO/issues/$number/comments?per_page=100" > "$tmp/retro-comments.json"
+  jq -c --argjson number "$number" --slurpfile comments "$tmp/retro-comments.json" \
+    '.[] | select(.number == $number) | . + {comments: $comments[0]}' "$tmp/retros.json" >> "$tmp/retros.jsonl"
+done < <(jq -r '.[].number' "$tmp/retros.json")
+jq -s . "$tmp/retros.jsonl" > "$dir/past-retros.json"
+
+# --- 指示書とワークフローの変更 ---
+# もう直した問題を提案しないように、いつ何を直したかを渡す。ワークフローは長いので、メッセージとファイル名だけにする
+{
+  echo "# 指示書（CLAUDE.md・docs・スキル）の変更"
+  echo
+  TZ=UTC git log --no-merges --since="$since" --date=iso-strict-local --format='## %h %cd%n%B' --patch --unified=1 \
+    -- CLAUDE.md 'docs/*.md' ':(exclude)docs/releases' .claude/skills
+  echo
+  echo "# ワークフローとスクリプトの変更"
+  echo
+  TZ=UTC git log --no-merges --since="$since" --date=iso-strict-local --format='## %h %cd%n%B' --name-only -- .github
+} > "$dir/changes.txt"
 
 rm -rf "$tmp"
 echo "PR $(jq length "$dir/prs.json") 件、実行 $(jq length "$dir/runs.json") 件"
