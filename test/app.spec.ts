@@ -94,14 +94,19 @@ test.describe('タスクバーの右クリックメニューからの操作', ()
     await expect.poll(() => windowCount(app)).toBe(2);
   });
 
-  test('動いているときに「設定」を選ぶと、設定のウィンドウが開くこと', async ({app, post: _post, appDir}, testInfo) => {
+  test('動いているときに「設定」を選ぶと、設定のウィンドウが開くこと', async ({app, post: _post, appDir, postsDir}, testInfo) => {
     expect(await settingsOpen(app)).toBe(false);
     expect(await launchWith(appDir, testInfo.outputPath('user-data'), '--markit-task=settings')).toBe(0);
     await expect.poll(() => settingsOpen(app)).toBe(true);
-    expect(await windowCount(app)).toBe(1);
+    // 付箋のウィンドウと設定のウィンドウで 2 枚。付箋は増えていない
+    expect(await windowCount(app)).toBe(2);
+    expect(fs.readdirSync(postsDir).filter((f) => f !== 'archive')).toEqual(['post_0.txt']);
   });
 
-  test('動いているときに「終了」を選ぶと、終了すること', async ({app, post: _post, appDir}, testInfo) => {
+  test('動いているときに「終了」を選ぶと、終了すること', async ({launch, appDir}, testInfo) => {
+    // app フィクスチャは終了後の後片付けで落ちるので、launch で起動する
+    const app = await launch();
+    await app.firstWindow();
     const closed = new Promise((resolve) => app.process().once('exit', resolve));
     expect(await launchWith(appDir, testInfo.outputPath('user-data'), '--markit-task=quit')).toBe(0);
     await closed;
