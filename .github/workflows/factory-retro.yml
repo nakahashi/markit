@@ -1,6 +1,7 @@
-# ファクトリーの動きを振り返り、Claude が指示書（CLAUDE.md・docs・スキル）の改善案を PR にする
-# 手動（Actions の画面の Run workflow）でだけ起動する。定期実行にしないのは、見ていない間に PR が溜まらないようにするため
-# 改善案がなければ PR は作らず、実行結果の画面に報告だけを出す。PR のマージは人がやる
+# ファクトリーの動きを振り返り、Claude が指示書（CLAUDE.md・docs・スキル）の改善案を Issue にまとめる
+# 手動（Actions の画面の Run workflow）でだけ起動する。定期実行にしないのは、見ていない間に Issue が溜まらないようにするため
+# 改善案がなければ Issue は作らず、実行結果の画面に報告だけを出す
+# 採用するかは人が選び、手元の Claude Code に「#番号 の提案 2 を直して」のように頼む。/implement は .claude/ を変えられないので使えない
 # 手順は .claude/skills/retro/SKILL.md
 name: factory-retro
 
@@ -19,17 +20,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # push と PR の作成は、release-prepare.yml と同じく、claude-code-action の中の Stop フックで、Claude GitHub App のトークンを使ってする
-  # id-token: write は、そのトークンを OIDC で受け取るために要る
   retro:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # contents は読むだけ。下のアクションにもこのジョブのトークンを渡すので、Claude はコードを push できない
     permissions:
       actions: read
       contents: read
-      issues: read
+      issues: write
       pull-requests: read
-      id-token: write
     steps:
       # 公開リポジトリなので、オーナー本人が main で起動したときだけ進める
       - name: Check trigger
@@ -67,24 +66,21 @@ jobs:
           echo "対象期間: $since から"
           echo "since=$since" >> "$GITHUB_OUTPUT"
 
+      # 期間中の変更を集めるので、履歴をすべて取る
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      # Claude には gh を許さず、材料をここで集める。直してよいファイルの写しも作る（理由は retro-pr.sh）
+      # Claude には gh を許さず、材料をここで集める
       - name: Collect materials
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SINCE: ${{ steps.period.outputs.since }}
-        run: |
-          bash .github/scripts/retro-collect.sh "$SINCE"
-          mkdir -p /tmp/factory-retro/edit/docs
-          cp CLAUDE.md /tmp/factory-retro/edit/
-          cp docs/*.md /tmp/factory-retro/edit/docs/
-          cp -R .claude/skills /tmp/factory-retro/edit/skills
+        run: bash .github/scripts/retro-collect.sh "$SINCE"
 
-      # 書けるのは、写しと報告だけ。それ以外は default モードなので拒否になる。Bash は許さない
+      # 書けるのは報告だけ。それ以外は default モードなので拒否になる。Bash は許さず、Issue は次のステップで作る
       # .git/ にはアクションがトークンを置くので、読んで報告に写すことがないように止める
       # --setting-sources user は、git push を ask にしている .claude/settings.json と、lint を回す Stop フックを読ませないため
       #   スキルも自動では読まれないので、ファイルを読むように頼む（release-prepare.yml と同じ）
@@ -93,22 +89,7 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          settings: |
-            {
-              "hooks": {
-                "Stop": [
-                  {
-                    "hooks": [
-                      {
-                        "type": "command",
-                        "command": "bash \"$GITHUB_WORKSPACE/.github/scripts/retro-pr.sh\" factory/retro-${{ github.run_id }}-${{ github.run_attempt }}",
-                        "timeout": 120
-                      }
-                    ]
-                  }
-                ]
-              }
-            }
+          github_token: ${{ github.token }}
           prompt: |
             .claude/skills/retro/SKILL.md を読み、手順のとおりに進めてください。
             対象期間は ${{ steps.period.outputs.since }}（UTC）からです。
@@ -118,43 +99,41 @@ jobs:
             --permission-mode default
             --allowedTools
             "Read(./**),Glob(./**),Grep(./**),Read(//tmp/factory-retro/**),Glob(//tmp/factory-retro/**),Grep(//tmp/factory-retro/**)"
-            "Edit(//tmp/factory-retro/edit/**),Write(//tmp/factory-retro/edit/**)"
             "Edit(//tmp/factory-retro/report.md),Write(//tmp/factory-retro/report.md)"
             --disallowedTools
             "Read(./.git/**)"
 
-      # PR も「提案なし」の報告もないまま、緑で終わらせない。失敗した回は次の対象期間の起点にもならない
-      # 途中で失敗しても、書き終えた報告があれば画面に出す
-      - name: Check result
-        if: ${{ !cancelled() && steps.claude.outcome != 'skipped' }}
+      # 改善案があれば Issue を作る。Issue も「提案なし」の報告もないまま、緑で終わらせない（失敗した回は次の対象期間の起点にもならない）
+      # 題名の「ファクトリーの振り返り」は、次の振り返りで retro-collect.sh が過去の Issue を探すのに使う
+      - name: Create issue
         env:
-          BRANCH: factory/retro-${{ github.run_id }}-${{ github.run_attempt }}
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          dir=/tmp/factory-retro
-          result=$(cat "$dir/result" 2> /dev/null || true)
-          url=''
-          if [ "$result" = pr ]; then
-            url=$(gh pr list -R "$REPO" --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
-          fi
-          {
-            if [ -n "$url" ]; then printf '**改善案の PR: %s**\n\n' "$url"; fi
-            cat "$dir/report.md" 2> /dev/null || true
-          } >> "$GITHUB_STEP_SUMMARY"
+          report=/tmp/factory-retro/report.md
+          cat "$report" >> "$GITHUB_STEP_SUMMARY" 2> /dev/null || true
 
-          if [ "$result" = none ]; then
-            echo "改善案はありませんでした"
-            exit 0
+          # 見つからないと grep は 1 で終わるので、そこで止まらないようにする
+          proposals=$(grep -cE '^### 提案 [0-9]+' "$report" 2> /dev/null || true)
+          if [ "${proposals:-0}" -eq 0 ]; then
+            if grep -qF '提案なし' "$report" 2> /dev/null; then
+              echo "改善案はありませんでした"
+              exit 0
+            fi
+            echo "Claude が使おうとして拒否されたツール:"
+            jq -c '.[] | select(.type == "result") | .permission_denials[]? | {tool_name, tool_input: (.tool_input | tostring | .[:300])}' "$EXECUTION_FILE" || true
+            echo "::error::改善案も「提案なし」の報告も書かれていません"
+            exit 1
           fi
-          if [ -n "$url" ]; then
-            echo "PR を作りました: $url"
-            exit 0
-          fi
-          echo "PR の作成の記録:"
-          cat "$dir/publish.log" 2> /dev/null || echo "（なし。スクリプトが動いていないか、途中で止まりました）"
-          echo "Claude が使おうとして拒否されたツール:"
-          jq -c '.[] | select(.type == "result") | .permission_denials[]? | {tool_name, tool_input: (.tool_input | tostring | .[:300])}' "$EXECUTION_FILE" || true
-          echo "::error::改善案の PR も「提案なし」の報告もできていません"
-          exit 1
+
+          {
+            echo '採用する提案を選んで、手元の Claude Code に「この Issue の提案 1 を直して」のように頼んでください。採用しない提案は、理由をコメントに残して閉じると、次の振り返りで出なくなります。'
+            echo
+            cat "$report"
+            printf '\n\n---\n[実行ログ](%s)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n' "$RUN_URL"
+          } > "$RUNNER_TEMP/issue.md"
+          url=$(gh issue create -R "$REPO" --title "ファクトリーの振り返り $(TZ=Asia/Tokyo date +%Y-%m-%d)" --body-file "$RUNNER_TEMP/issue.md")
+          echo "Issue を作りました: $url"
+          printf '\n\n**改善案の Issue: %s**\n' "$url" >> "$GITHUB_STEP_SUMMARY"
