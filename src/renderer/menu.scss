@@ -1,0 +1,72 @@
+// 付箋がないときに出すメニューのウィンドウ。色はライト・ダークの両方を用意する
+:root {
+  color-scheme: light dark;
+  --bg: #ececec;
+  --hover: rgba(0, 0, 0, 0.08);
+  --text: rgba(0, 0, 0, 0.85);
+  --text-secondary: rgba(0, 0, 0, 0.5);
+  --focus-ring: rgba(0, 122, 255, 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e1e;
+    --hover: rgba(255, 255, 255, 0.1);
+    --text: rgba(255, 255, 255, 0.85);
+    --text-secondary: rgba(255, 255, 255, 0.5);
+    --focus-ring: rgba(10, 132, 255, 0.6);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", sans-serif;
+  font-size: 13px;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px;
+}
+
+.empty {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+}
+
+button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+
+  &:hover {
+    background-color: var(--hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--focus-ring);
+  }
+}
+
+.arrow {
+  margin-left: auto;
+  color: var(--text-secondary);
+}

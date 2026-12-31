@@ -1,4 +1,5 @@
 import type {MarkitApi} from '../preload';
+import type {MenuApi} from '../preload/menu';
 import type {SettingsApi} from '../preload/settings';
 
 declare global {
@@ -7,5 +8,7 @@ declare global {
     markit: MarkitApi;
     // preload で公開されたAPI（設定の画面）
     markitSettings: SettingsApi;
+    // preload で公開されたAPI（付箋がないときのメニューのウィンドウ）
+    markitMenu: MenuApi;
   }
 }

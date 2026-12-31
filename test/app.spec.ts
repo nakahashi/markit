@@ -1,6 +1,5 @@
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import type {Readable, Writable} from 'node:stream';
 import electronPath from 'electron';
@@ -13,8 +12,18 @@ const isMac = process.platform === 'darwin';
 const [TEXT_START, TEXT_END, LINE_END] = isMac
   ? ['Meta+ArrowUp', 'Meta+ArrowDown', 'Meta+ArrowRight'] : ['Control+Home', 'Control+End', 'End'];
 
+// 付箋のウィンドウの数（Windows で付箋がないときに出るメニューのウィンドウは数えない）。
+// 閉じている途中のウィンドウは、URL を読むと例外になるので先に除く
 const windowCount = (app: ElectronApplication) =>
-  app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().length);
+  app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows().filter((w) =>
+    !w.isDestroyed() && !w.webContents.isDestroyed() && !w.webContents.getURL().endsWith('/menu.html')).length);
+
+// Windows で付箋がないときに出るメニューのウィンドウの状態。なければ null
+const menuWindowState = (app: ElectronApplication) => app.evaluate(({BrowserWindow}) => {
+  const window = BrowserWindow.getAllWindows().find((w) =>
+    !w.isDestroyed() && !w.webContents.isDestroyed() && w.webContents.getURL().endsWith('/menu.html'));
+  return window ? {visible: window.isVisible(), minimized: window.isMinimized()} : null;
+});
 
 // メインプロセスで、ブラウザで開こうとした URL を記録しておく場所
 declare global {
@@ -44,16 +53,21 @@ test.describe('ウィンドウの名前', () => {
   });
 });
 
+// 動いているアプリをもう一度起動し、2 つ目が終わるのを待って終了コードを返す
+const launchSecond = async (appDir: string, userData: string) => {
+  const second = spawn(electronPath as unknown as string, [
+    '-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${userData}`
+  ], {stdio: 'ignore'});
+  return await new Promise((resolve) => second.once('exit', resolve));
+};
+
 test('もう一度起動すると、2 つ目はすぐに終わり、開いている付箋を前に出すこと', async ({app, post: _post, appDir}, testInfo) => {
   test.skip(isMac, 'macOS では OS が 1 つしか起動しないため');
   await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].minimize());
   await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(true);
 
   const userData = testInfo.outputPath('user-data');
-  const second = spawn(electronPath as unknown as string, [
-    '-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${userData}`
-  ], {stdio: 'ignore'});
-  expect(await new Promise((resolve) => second.once('exit', resolve))).toBe(0);
+  expect(await launchSecond(appDir, userData)).toBe(0);
 
   await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].isMinimized())).toBe(false);
   expect(await windowCount(app)).toBe(1);
@@ -78,7 +92,8 @@ test.describe('付箋が無いとき', () => {
 
     app = await launch();
     await app.evaluate(({app: electronApp}) => electronApp.whenReady());
-    expect(await windowCount(app)).toBe(0);
+    // Windows のメニューのウィンドウは、読み込むまで URL が空で付箋と区別できないので、0 になるまで待つ
+    await expect.poll(() => windowCount(app)).toBe(0);
     expect(fs.readdirSync(postsDir)).toEqual(['archive']);
     await app.close();
   });
@@ -88,9 +103,58 @@ test.describe('付箋が無いとき', () => {
     fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({posts: {}}));
     const app = await launch();
     await app.evaluate(({app: electronApp}) => electronApp.whenReady());
-    expect(await windowCount(app)).toBe(0);
+    // Windows のメニューのウィンドウは、読み込むまで URL が空で付箋と区別できないので、0 になるまで待つ
+    await expect.poll(() => windowCount(app)).toBe(0);
     expect(fs.readdirSync(postsDir)).toEqual([]);
     await app.close();
+  });
+});
+
+test.describe('付箋がないときのメニューのウィンドウ', () => {
+  test.skip(process.platform !== 'win32', 'タスクバーに残すのは Windows だけのため');
+
+  const archivePost = (app: ElectronApplication) => app.evaluate(({ipcMain, BrowserWindow}) => {
+    const postWindow = BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().endsWith('/menu.html'))!;
+    ipcMain.emit('archive-post', {sender: postWindow.webContents});
+  });
+
+  test('最後の付箋をアーカイブすると、最小化した状態で用意すること', async ({app, post: _post, postsDir}) => {
+    // 付箋があるあいだは出ない
+    expect(await menuWindowState(app)).toBeNull();
+
+    await archivePost(app);
+    // 最後の付箋を片付けると、最小化した状態で用意する（最小化しているあいだ、isVisible() は false を返す）
+    await expect.poll(() => menuWindowState(app)).toEqual({visible: false, minimized: true});
+    expect(await windowCount(app)).toBe(0);
+    expect(fs.readdirSync(postsDir)).toContain('archive');
+  });
+
+  test('もう一度起動すると、最小化したメニューのウィンドウを前に出すこと', async ({app, post: _post, appDir}, testInfo) => {
+    await archivePost(app);
+    await expect.poll(() => menuWindowState(app)).toEqual({visible: false, minimized: true});
+
+    expect(await launchSecond(appDir, testInfo.outputPath('user-data'))).toBe(0);
+    await expect.poll(() => menuWindowState(app)).toEqual({visible: true, minimized: false});
+    expect(await windowCount(app)).toBe(0);
+  });
+
+  test.describe('付箋がないまま起動したとき', () => {
+    test.use({initialPosts: {}});
+
+    test('メニューのウィンドウを表示し、「新しい付箋」で消えること', async ({launch, postsDir}, testInfo) => {
+      // 以前から使っている人の起動にして、使い方の付箋を作らせない
+      fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+      fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify({posts: {}}));
+      const app = await launch();
+      await expect.poll(() => menuWindowState(app)).toEqual({visible: true, minimized: false});
+
+      const menu = app.windows().find((page) => page.url().endsWith('/menu.html'))!;
+      await menu.locator('#new-post').click();
+      await expect.poll(() => windowCount(app)).toBe(1);
+      await expect.poll(() => menuWindowState(app)).toBeNull();
+      expect(fs.readdirSync(postsDir)).toEqual(['post_0.md']);
+      await app.close();
+    });
   });
 });
 
@@ -1042,10 +1106,11 @@ test.describe('付箋に入れる画像', () => {
 
     // archive/ をフォルダへのリンクにして、アーカイブした付箋を別の場所に置く
     const linkArchive = (dir: string) => {
-      const target = fs.mkdtempSync(path.join(os.tmpdir(), 'markit-archive-'));
-      fs.renameSync(path.join(dir, 'archive'), path.join(target, 'real'));
-      fs.symlinkSync(path.join(target, 'real'), path.join(dir, 'archive'));
-      return path.join(target, 'real');
+      // 別のドライブへは rename で移せないので、一時フォルダではなくテストの出力先（アプリの隣）に置く
+      const real = path.resolve(dir, '../../archive-real');
+      fs.renameSync(path.join(dir, 'archive'), real);
+      fs.symlinkSync(real, path.join(dir, 'archive'));
+      return real;
     };
 
     test('archive/ がフォルダへのリンクでも、リンク先の付箋で使っている画像は残すこと', async ({app, post: _post, postsDir}) => {
@@ -1885,7 +1950,7 @@ const menuAccelerator = (app: ElectronApplication, label: string) =>
 
 // 付箋の画面（設定の画面は除く）
 const postPages = (app: ElectronApplication) =>
-  app.windows().filter((page) => !page.url().endsWith('/settings.html'));
+  app.windows().filter((page) => !page.url().endsWith('/settings.html') && !page.url().endsWith('/menu.html'));
 
 // 内容が content の付箋の画面を探す
 const findPost = async (app: ElectronApplication, content: string) => {
