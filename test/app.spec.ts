@@ -628,6 +628,94 @@ test.describe('Markdown のプレビュー', () => {
   });
 });
 
+test.describe('キーでの編集とプレビューの切り替え', () => {
+  test.use({initialPosts: {'memo.md': 'abcdef'}});
+
+  test('Esc で保存してプレビューになり、Enter かスペースで、文字を入れずに元のカーソルの位置へ戻ること', async ({post, postsDir}) => {
+    const editor = post.locator('#editor');
+    const preview = post.locator('.preview');
+    // 一度も編集していないプレビューでも使える
+    await expect(preview).toBeVisible();
+    await post.keyboard.press('Enter');
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue('abcdef');
+
+    await editor.fill('123456');
+    await editor.evaluate((el: {setSelectionRange: (start: number, end: number) => void}) => el.setSelectionRange(3, 3));
+    for (const key of ['Enter', 'Space']) {
+      await post.keyboard.press('Escape');
+      await expect(preview).toHaveText('123456');
+      await expect.poll(() => fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toBe('123456');
+
+      // 押したままにして、キーの繰り返しが届いても入力しない
+      await post.keyboard.down(key);
+      await expect(editor).toBeFocused();
+      await post.keyboard.down(key);
+      await post.keyboard.up(key);
+      await expect(editor).toHaveValue('123456');
+      expect(await editor.evaluate((el: {selectionStart: number; selectionEnd: number}) => [el.selectionStart, el.selectionEnd])).toEqual([3, 3]);
+    }
+    // 戻ったあとは、普通に入力できる
+    await post.keyboard.press('Enter');
+    await expect(editor).toHaveValue('123\n456');
+  });
+
+  test('修飾キーと一緒に押したときは、編集に戻らないこと', async ({post}) => {
+    await expect(post.locator('.preview')).toBeVisible();
+    for (const modifier of ['Shift', 'Alt', 'Control', 'Meta']) {
+      await post.keyboard.press(`${modifier}+Enter`);
+      // Control や Meta とスペースは、OS の入力の切り替えなどに使われるので押さない
+      if (modifier === 'Shift') {
+        await post.keyboard.press(`${modifier}+Space`);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(post.locator('.preview')).toBeVisible();
+  });
+
+  test('変換中の Esc では、プレビューにしないこと', async ({post}) => {
+    await post.locator('.preview').click();
+    const editor = post.locator('#editor');
+    await expect(editor).toBeFocused();
+    await editor.dispatchEvent('keydown', {key: 'Escape', isComposing: true});
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(editor).toBeFocused();
+    await expect(post.locator('.preview')).toHaveCount(0);
+  });
+
+  test('内容が空のときは、Esc を押しても入力を続けられること', async ({post}) => {
+    await post.locator('.preview').click();
+    const editor = post.locator('#editor');
+    await editor.fill('');
+    await post.keyboard.press('Escape');
+    await expect(editor).toBeFocused();
+    await post.keyboard.type('x');
+    await expect(editor).toHaveValue('x');
+  });
+
+  test.describe('リンクやチェックボックスにフォーカスがあるとき', () => {
+    test.use({initialPosts: {'memo.md': '[web](https://example.com/)\n\n- [ ] やること'}});
+
+    test('Enter でリンクを開き、スペースでチェックを切り替え、どちらも編集に戻らないこと', async ({app, post, postsDir}) => {
+      await recordOpenExternal(app);
+      await post.locator('.preview a').focus();
+      await post.keyboard.press('Enter');
+      await expect.poll(() => openedUrls(app)).toEqual(['https://example.com/']);
+
+      const checkbox = post.locator('.preview input[type="checkbox"]');
+      await checkbox.focus();
+      await post.keyboard.press('Space');
+      await expect(checkbox).toBeChecked();
+      // 描き直してもフォーカスが残り、続けて切り替えられる
+      await expect(checkbox).toBeFocused();
+      await post.keyboard.press('Space');
+      await expect(checkbox).not.toBeChecked();
+      await expect.poll(() => fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toContain('- [ ] やること');
+      await expect(post.locator('.preview')).toBeVisible();
+    });
+  });
+});
+
 test.describe('Markdown のプレビューのチェックリスト', () => {
   test.use({initialPosts: {'todo.md': '- [ ] やること\n- [x] 済んだこと\n  1. [ ] 入れ子\n\n> * [X] 引用の中'}});
 
@@ -740,7 +828,7 @@ test.describe('Markdown の入力欄のコードブロック', () => {
 test.describe('フォーカスのない Markdown の付箋', () => {
   test.use({initialPosts: {'todo.md': '- [ ] やること'}});
 
-  test('プレビューをクリックしても、編集にもチェックの付け外しにもしないこと', async ({post, postsDir}) => {
+  test('チェックボックスのクリックでは何も変えず、文字のクリックでは 1 回で編集に戻ること', async ({post, postsDir}) => {
     const checkbox = post.locator('.preview input[type="checkbox"]');
     await expect(checkbox).toBeVisible();
     // 付箋のウィンドウからフォーカスを外した状態にする
@@ -748,14 +836,21 @@ test.describe('フォーカスのない Markdown の付箋', () => {
       Object.defineProperty(el.ownerDocument, 'hasFocus', {value: () => false, configurable: true});
     });
 
-    // チェックボックスの横の文字と、チェックボックスを押す
-    await post.locator('.preview li').click({position: {x: 60, y: 5}});
     await checkbox.click();
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     await expect(post.locator('.preview')).toBeVisible();
     await expect(checkbox).not.toBeChecked();
     expect(fs.readFileSync(path.join(postsDir, 'todo.md'), 'utf8')).toBe('- [ ] やること');
+
+    // マウスで切り替えなかったチェックボックスも、スペースなら切り替えられる
+    await checkbox.press('Space');
+    await expect(checkbox).toBeChecked();
+
+    // チェックボックスの横の文字を押す
+    await post.locator('.preview li').click({position: {x: 60, y: 5}});
+    await expect(post.locator('#editor')).toBeFocused();
+    await expect(post.locator('.preview')).toHaveCount(0);
   });
 });
 
@@ -1434,6 +1529,16 @@ test.describe('Markdown ではないファイルの付箋', () => {
     await editor.press('Enter');
     await expect(editor).toHaveValue('- a\n');
   });
+
+  test('Esc を押しても入力欄のままで、Enter とスペースは普通に入力できること', async ({post}) => {
+    const editor = post.locator('#editor');
+    await editor.fill('a');
+    await editor.press('Escape');
+    await expect(editor).toBeFocused();
+    await post.keyboard.press('Enter');
+    await post.keyboard.press('Space');
+    await expect(editor).toHaveValue('a\n ');
+  });
 });
 
 test.describe('ファイル名が長いとき', () => {
@@ -1958,6 +2063,32 @@ test.describe('右クリックメニュー', () => {
     await expect.poll(() => windowCount(app)).toBe(1);
     expect(fs.readdirSync(postsDir).toSorted()).toEqual(['archive', 'post_0.txt']);
     expect(archivedFiles(postsDir)).toEqual([[expect.stringMatching(/_memo\.md$/), '# memo']]);
+  });
+
+  test('編集中の Markdown の付箋では「プレビューモード」を Esc と一緒に出し、選ぶと保存してプレビューにすること', async ({app, post: _post, postsDir}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await stubContextMenu(app);
+    const target = await findPost(app, '# memo');
+    await target.locator('.preview').click();
+    const editor = target.locator('#editor');
+    await editor.fill('');
+    await editor.click({button: 'right'});
+    // 内容が空のときは出さない
+    await expect.poll(() => contextMenuLabels(app)).toEqual([...editLabels, ...postLabels]);
+
+    await editor.fill('## 変えた');
+    await editor.click({button: 'right'});
+    await expect.poll(() => contextMenuLabels(app)).toEqual([...editLabels, 'プレビューモード', ...postLabels]);
+    expect(await app.evaluate(() => {
+      const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
+      return menu?.items.find((item) => item.label === 'プレビューモード')?.accelerator;
+    })).toBe('Esc');
+
+    await clickContextMenu(app, 'プレビューモード');
+    await expect(target.locator('.preview h2')).toHaveText('変えた');
+    await expect.poll(() => fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toBe('## 変えた');
+    await target.keyboard.press('Enter');
+    await expect(editor).toBeFocused();
   });
 
   test('「完全に削除」は確認してから、アーカイブに残さずに消すこと', async ({app, post: _post, postsDir}) => {

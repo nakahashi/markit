@@ -26,6 +26,10 @@ const api = {
   // ヘッダーにマウスが乗ったか、外れたか（ドラッグ領域なので、画面では分からない）
   onHeaderHover: (callback: (hovered: boolean) => void) => {
     ipcRenderer.on('post:header-hover', (_e, hovered: boolean) => callback(hovered));
+  },
+  // 右クリックメニューの「プレビューモード」が選ばれた
+  onShowPreview: (callback: () => void) => {
+    ipcRenderer.on('post:show-preview', () => callback());
   }
 };
 

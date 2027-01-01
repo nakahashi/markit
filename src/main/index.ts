@@ -349,6 +349,13 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
       { label: 'ペースト', icon: menuIcon('doc.on.clipboard'), role: 'paste', enabled: editFlags.canPaste },
       { type: 'separator' }
     );
+    // 入力欄が見えているのは編集中だけなので、プレビュー中には出ない
+    if (postManager.canPreview(window.webContents)) {
+      editItems.push(
+        { label: 'プレビューモード', icon: menuIcon('eye'), accelerator: 'Esc', click: run((w) => postManager.showPreview(w)) },
+        { type: 'separator' }
+      );
+    }
   } else if (selectionText) {
     editItems.push({ label: 'コピー', icon: menuIcon('doc.on.doc'), role: 'copy' }, { type: 'separator' });
   }

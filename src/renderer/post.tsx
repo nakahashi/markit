@@ -63,6 +63,11 @@ interface PostViewState {
 // ウィンドウにフォーカスが来てから、この時間内に押したクリックはフォーカスのためのクリックとみなす（ミリ秒）
 const ACTIVATION_CLICK_MS = 100;
 
+// Cmd などの修飾キーと一緒に押したか
+function hasModifier(event: Pick<globalThis.KeyboardEvent, 'shiftKey' | 'altKey' | 'metaKey' | 'ctrlKey'>): boolean {
+  return event.shiftKey || event.altKey || event.metaKey || event.ctrlKey;
+}
+
 const TEXTAREA_STYLE = {
   hidden: { overflow: 'hidden' },
   auto: { overflow: 'auto' },
@@ -74,6 +79,8 @@ class Post extends React.Component<PostProps, PostViewState> {
   #focusedAt = -Infinity;
   // プレビューで押したクリックが、ウィンドウにフォーカスを移すためのものか
   #activationClick = false;
+  // プレビューから編集に戻すのに使ったキー。押したままのあいだ、入力欄に文字が入らないようにする
+  #switchKey: string | null = null;
   // この付箋の中の文字や画像をドラッグしているところか
   #draggingInside = false;
 
@@ -99,7 +106,11 @@ class Post extends React.Component<PostProps, PostViewState> {
     this.setState({ content, autoResize, fileName, markdown, text });
     markit.onContentChanged(this.handleFileUpdate);
     markit.onHeaderHover((headerHovered) => this.setState({ headerHovered }));
+    markit.onShowPreview(() => this.leaveEditor());
 
+    // プレビュー中はどこにもフォーカスがないことが多いので、ウィンドウで受ける。
+    // 押したままのキーを入力欄の処理より先に止められるよう、capture にする
+    window.addEventListener('keydown', this.handleWindowKeyDown, {capture: true});
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('focus', (event) => {
       this.#focusedAt = event.timeStamp;
@@ -122,6 +133,35 @@ class Post extends React.Component<PostProps, PostViewState> {
   get showsPreview(): boolean {
     const {markdown, content, editing} = this.state;
     return markdown && content !== '' && !editing;
+  }
+
+  // プレビュー中に Enter かスペースを押すと、編集に戻る
+  handleWindowKeyDown = (event: globalThis.KeyboardEvent) => {
+    if (event.repeat && event.key === this.#switchKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    this.#switchKey = null;
+    if (!this.showsPreview || (event.key !== 'Enter' && event.key !== ' ') || event.isComposing || hasModifier(event)) {
+      return;
+    }
+    // リンクを開く Enter と、チェックを切り替えるスペースは、ブラウザの動きに任せる（クリックとして届く）
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest(event.key === 'Enter' ? 'a' : 'input[type="checkbox"]')) {
+      return;
+    }
+    event.preventDefault();
+    this.#switchKey = event.key;
+    this.setState({ editing: true });
+  }
+
+  // 入力欄からフォーカスを外して、保存してプレビューにする（handleBlur が呼ばれる）。
+  // 内容が空のときはプレビューにならないので、入力を続けられるようそのままにする
+  leaveEditor() {
+    if (this.state.markdown && this.state.content !== '') {
+      document.getElementById('editor')?.blur();
+    }
   }
 
   handleFileUpdate = (content: string) => {
@@ -162,7 +202,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     this.setState({ editing: false });
   }
 
-  // フォーカスのないウィンドウをクリックしたときは、フォーカスが移るだけにする。
+  // フォーカスのないウィンドウのチェックボックスをクリックしたときは、フォーカスが移るだけにする。
   // OS によって、フォーカスが移るのがマウスを押す前のことも後のこともあるので、両方を見る
   handlePreviewMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     this.#activationClick = !document.hasFocus() || event.timeStamp - this.#focusedAt < ACTIVATION_CLICK_MS;
@@ -180,18 +220,16 @@ class Post extends React.Component<PostProps, PostViewState> {
       }
       return;
     }
-    // フォーカスを移すためのクリックでは、編集にもチェックの付け外しにもしない
-    if (this.#activationClick) {
-      event.preventDefault();
-      return;
-    }
     // チェックボックスは編集に戻らず、ファイルの [ ] / [x] を書き換えて保存する
     if (target instanceof HTMLInputElement && target.type === 'checkbox') {
       // 表示は書き換えた内容から描き直すので、ここでは切り替えない
       event.preventDefault();
+      // スペースで押したときは、マウスを押していないので detail が 0 になる
+      const byKey = event.detail === 0;
+      // フォーカスを移すためのクリックでは、うっかり変えないよう、付け外しをしない。
       // 新しい内容を確かめているあいだは前のプレビューが出ていて、項目の位置がずれているかもしれないので、書き換えない
-      if (event.currentTarget.ariaBusy !== 'true') {
-        this.toggleTask(target);
+      if ((byKey || !this.#activationClick) && event.currentTarget.ariaBusy !== 'true') {
+        this.toggleTask(target, byKey);
       }
       return;
     }
@@ -202,7 +240,8 @@ class Post extends React.Component<PostProps, PostViewState> {
     this.setState({ editing: true });
   }
 
-  toggleTask(checkbox: HTMLInputElement) {
+  // keepFocus は、描き直したあとも同じチェックボックスにフォーカスを置くか（続けてスペースで切り替えられるように）
+  toggleTask(checkbox: HTMLInputElement, keepFocus: boolean) {
     const offset = Number(checkbox.closest('li')?.dataset.offset);
     if (!Number.isInteger(offset)) {
       return;
@@ -211,7 +250,11 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (content === null) {
       return;
     }
-    this.setState({ content });
+    this.setState({ content }, () => {
+      if (keepFocus) {
+        document.querySelector<HTMLElement>(`.preview li[data-offset="${offset}"] input`)?.focus();
+      }
+    });
     markit.save(content);
   }
 
@@ -230,11 +273,18 @@ class Post extends React.Component<PostProps, PostViewState> {
     markit.saveDraft(textarea.value);
   }
 
-  // Markdown の付箋では、リストの項目で Enter を押すと次の行も同じ記号で始め、コードブロックの開きで押すと閉じを足す
+  // Markdown の付箋では、Esc を押すとプレビューにする。リストの項目で Enter を押すと次の行も同じ記号で始め、コードブロックの開きで押すと閉じを足す
   handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // 日本語入力の確定の Enter や Shift+Enter などは、普通の改行にする
-    if (!this.state.markdown || event.key !== 'Enter' || event.nativeEvent.isComposing
-      || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) {
+    // 日本語入力の確定の Enter や Shift+Enter などは、普通の改行にする。変換の取り消しの Esc ではプレビューにしない
+    if (!this.state.markdown || event.nativeEvent.isComposing || hasModifier(event)) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.leaveEditor();
+      return;
+    }
+    if (event.key !== 'Enter') {
       return;
     }
     const textarea = event.currentTarget;
