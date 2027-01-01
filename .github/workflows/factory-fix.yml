@@ -124,12 +124,25 @@ jobs:
       # main のものに戻すため。書き換えが消え、ask に戻った git push が拒否される
       - name: Create settings for this runner
         run: |
-          jq '.permissions.ask -= ["Bash(git push *)"]
+          # フックの中で展開する変数なので、ここでは展開しない
+          # shellcheck disable=SC2016
+          guard='case "$(jq -r .tool_input.command)" in *"git push"*) ;; *) exit 0 ;; esac
+            git -C "$CLAUDE_PROJECT_DIR" diff --quiet --no-ext-diff '"$(git rev-parse HEAD)"' HEAD -- \
+              .github .claude package-lock.json .npmrc .oxlintrc.json ":(glob)**/package.json" \
+              ":(glob)**/electron.vite.config.*" ":(glob)**/vite.config.*" ":(glob)**/postcss.config.*" ":(glob)**/.postcssrc*" && exit 0
+            echo "変更してはいけないファイルがコミットに入っているので、push を止めました。人に戻してください" >&2
+            exit 2'
+          jq --arg guard "$guard" '.permissions.ask -= ["Bash(git push *)"]
             | .permissions.deny += [
                 "Edit(.github/**)", "Write(.github/**)",
                 "Edit(.claude/**)", "Write(.claude/**)",
-                "Edit(package.json)", "Write(package.json)"
-              ]' .claude/settings.json > "$RUNNER_TEMP/factory-settings.json"
+                "Edit(package.json)", "Write(package.json)",
+                "Edit(package-lock.json)", "Edit(.npmrc)", "Edit(node_modules/**)", "Edit(.oxlintrc.json)",
+                "Edit(electron.vite.config.*)", "Edit(vite.config.*)", "Edit(postcss.config.*)", "Edit(.postcssrc*)",
+                "Bash(git * --output*)"
+              ]
+            | .hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: $guard}]}]' \
+            .claude/settings.json > "$RUNNER_TEMP/factory-settings.json"
 
       # 許可リストは factory-implement.yml に揃える。違いは次のとおり
       # - ブランチは checkout 済みなので git switch -c は許さない。push もこの PR のブランチへだけ（-u なし。-q の有無だけを許す完全一致。
@@ -157,7 +170,7 @@ jobs:
             "Read(//tmp/**),Edit(//tmp/**),Write(//tmp/**)"
             "Bash(npm ci --force --ignore-scripts),Bash(npm run typecheck),Bash(npm run lint),Bash(npm run lint:fix),Bash(npm run build)"
             "Bash(git status),Bash(git status *),Bash(git diff),Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git branch *)"
-            "Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git mv *),Bash(git commit *)"
+            "Bash(git add *),Bash(git restore *),Bash(git rm *),Bash(git commit *)"
             "Bash(git push origin ${{ steps.pr.outputs.head_ref }}),Bash(git push -q origin ${{ steps.pr.outputs.head_ref }})"
             "Bash(gh issue view *)"
             "Bash(gh pr view *),Bash(gh pr diff *),Bash(gh pr edit *)"

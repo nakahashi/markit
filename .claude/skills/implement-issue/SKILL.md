@@ -16,7 +16,11 @@ argument-hint: "<Issue番号>"
 - 変更は受け入れ条件の範囲に絞る。「やらないこと」に書かれたことや、頼まれていないリファクタリングには触れない
 - `CLAUDE.md` の決め事（コミットメッセージの書式、`#` の private メンバーなど）に従う
 - `vendor/` と `posts/` は編集しない
-- `.github/workflows/` と `.claude/` は、Issue が明示的に求めない限り変更しない
+- 次のファイルは、Issue が求めていても変更できない（ワークフローが書き込みと push を止める）。ほかの方法で書こうとしない。変更が必要な Issue は、実装を始めずに人へ戻す（手順 2a）
+  - `.github/`、`.claude/`
+  - `package.json`、`package-lock.json`、`.npmrc`
+  - ビルドと lint の設定（`electron.vite.config.ts`、`.oxlintrc.json` など）
+- ファイルを移すときは、新しい場所に Write で書き、元のファイルを `git rm` で消す（`git mv` と `mv` は拒否される）
 - 作業ブランチ以外（特に `main`）へ push しない。force push しない
 - コマンドは許可リストにあるものしか動かず、承認する人もいない。1 回に 1 つだけ、この手順に書かれた形のまま実行する
   - `cd ...;`、`&&`、パイプ、ヒアドキュメントでつなげない。作業ディレクトリは最初からリポジトリの直下
@@ -44,6 +48,7 @@ argument-hint: "<Issue番号>"
 - 受け入れ条件が曖昧で、実装の解釈が複数に割れ、どれを選ぶかで挙動が大きく変わる
 - Issue の内容が `docs/spec.md` と矛盾していて、どちらに従うべきか決められない
 - 1 つの PR に収まらない大きさである
+- 「守ること」で変更できないとしたファイルの変更が必要である。質問の代わりに、必要な変更の内容を書き、手元の Claude Code で実装するよう案内する
 - 同じ Issue の PR（ブランチ `factory/issue-$ARGUMENTS`）がすでに開いている
   （`gh pr list --head factory/issue-$ARGUMENTS --state open` で確かめる）
 
