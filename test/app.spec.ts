@@ -774,8 +774,11 @@ test.describe('Markdown の入力欄のリスト', () => {
     // 見えている行で押しても、余計にスクロールしない
     await editor.press(TEXT_START);
     await editor.press(LINE_END);
+    const scrollTop = () => editor.evaluate((el) => el.scrollTop);
+    await expect.poll(scrollTop).toBe(0);
     await editor.press('Enter');
-    expect(await editor.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(editor).toHaveValue(`- 項目 0\n- \n${lines.slice('- 項目 0\n'.length)}\n- `);
+    await expect.poll(scrollTop).toBe(0);
   });
 
   test('Shift+Enter では普通の改行になり、続けた記号は取り消せること', async ({post}) => {
