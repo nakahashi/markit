@@ -141,11 +141,32 @@ export async function installDmg(dmg: string, bundle: string, version: string, s
 
 async function copyFromDmg(dmg: string, mountPoint: string, dest: string) {
   await fs.promises.mkdir(mountPoint);
-  await run('/usr/bin/hdiutil', ['attach', dmg, '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mountPoint]);
+  try {
+    await run('/usr/bin/hdiutil', ['attach', dmg, '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mountPoint]);
+  } catch (error) {
+    await detachUnmounted(dmg);
+    throw error;
+  }
   try {
     await run('/usr/bin/ditto', [path.join(mountPoint, APP_NAME), dest]);
   } finally {
     await run('/usr/bin/hdiutil', ['detach', mountPoint, '-force']);
+  }
+}
+
+// attach は、マウントに失敗しても dmg をデバイスにつないだまま終わることがある。マウント先がないので、デバイスを探して外す。
+// 外せなくても、attach の失敗のほうを伝えたいので記録だけする
+async function detachUnmounted(dmg: string) {
+  try {
+    const {stdout} = await run('/usr/bin/hdiutil', ['info']);
+    // dmg ごとに ==== で区切られ、image-path の行と、/dev/disk4 のようなデバイスの行（先頭がディスク全体）が並ぶ
+    const image = stdout.split(/^=+$/m).find((text) => /^image-path\s*: (.*)$/m.exec(text)?.[1] === dmg);
+    const device = image && /^\/dev\/disk\d+/m.exec(image)?.[0];
+    if (device) {
+      await run('/usr/bin/hdiutil', ['detach', device, '-force']);
+    }
+  } catch (error) {
+    console.error(error);
   }
 }
 
