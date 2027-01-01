@@ -9,6 +9,9 @@ export const IMAGE_FILE = /\.(png|jpe?g|gif|webp|avif|svg|bmp|ico)$/i;
 // 付箋に入れられる画像 1 枚の最大サイズ
 export const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 
+// 付箋のヘッダーの高さ。src/renderer/style.scss の .header と揃える
+export const HEADER_HEIGHT = 30;
+
 // 付箋に入れる画像。大きすぎて読み込まなかったときは data を null にする
 export interface ImageInput {
   name: string;

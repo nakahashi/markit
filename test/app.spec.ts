@@ -1494,6 +1494,62 @@ test('ヘッダーのボタンにマウスを乗せると、名前とショー�
   }
 });
 
+test.describe('ヘッダーの上のマウス', () => {
+  test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b'}});
+
+  // E2E のマウス操作はドラッグ領域でもページに届き、本物の動きと違うので、OS のカーソルの位置を差し替えて確かめる
+  test('ヘッダーに乗せるとボタンが見え、外すと消え、重なった下の付箋では見えないこと', async ({app, post: _post}) => {
+    await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+    const moveCursor = (x: number, y: number) => app.evaluate(({screen}, point) => {
+      Object.assign(screen, {getCursorScreenPoint: () => point});
+    }, {x, y});
+    await moveCursor(0, 0);
+
+    // 2 枚を重ねる。上の付箋の本文が、下の付箋のヘッダーの右側に重なる
+    const place = (page: Page, x: number, y: number, front: boolean) =>
+      app.browserWindow(page).then((window) => window.evaluate((w, to) => {
+        w.setBounds({x: to.x, y: to.y, width: 200, height: 200});
+        if (to.front) {
+          w.emit('focus');
+        }
+        return w.getBounds();
+      }, {x, y, front}));
+    const [lower, upper] = app.windows();
+    const low = await place(lower, 300, 400, false);
+    const up = await place(upper, 400, 300, true);
+
+    // 本物のカーソルが付箋の本文に重なっていると、:hover でボタンが見えてしまう。
+    // それに左右されないよう、消えたことは色ではなく、ヘッダーに乗った印のクラスで確かめる
+    const expectHovered = async (lowerHovered: boolean, upperHovered: boolean) => {
+      for (const [page, hovered] of [[lower, lowerHovered], [upper, upperHovered]] as const) {
+        await expect(page.locator('.post.header-hovered')).toHaveCount(hovered ? 1 : 0);
+        if (hovered) {
+          await expect(page.locator('.fa-plus')).toHaveCSS('color', 'rgb(165, 165, 165)');
+          await expect(page.locator('.fa-archive')).toHaveCSS('color', 'rgb(165, 165, 165)');
+        }
+      }
+    };
+    await expectHovered(false, false);
+
+    // 上の付箋のヘッダーの中央
+    await moveCursor(up.x + 100, up.y + 15);
+    await expectHovered(false, true);
+    // 上へ出る
+    await moveCursor(up.x + 100, up.y - 1);
+    await expectHovered(false, false);
+    // 下の付箋のヘッダーの、重なっていないところ
+    await moveCursor(low.x + 50, low.y + 15);
+    await expectHovered(true, false);
+    // 下の付箋のヘッダーの、上の付箋に隠れたところ。本文の上では :hover に任せるので、どちらにも知らせない
+    await moveCursor(low.x + 150, low.y + 15);
+    await expectHovered(false, false);
+
+    // 下の付箋を手前に出すと、同じ場所でも下の付箋のヘッダーになる
+    await app.browserWindow(lower).then((window) => window.evaluate((w) => w.emit('focus')));
+    await expectHovered(true, false);
+  });
+});
+
 test('+ボタンで新しい付箋が追加されること', async ({app, post, postsDir}) => {
   const newWindow = app.waitForEvent('window');
   await post.locator('.fa-plus').click();
