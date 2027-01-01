@@ -20,6 +20,8 @@ interface Instance extends PostState {
   saved?: {size: number; mtimeMs: number};
   // 付箋として扱えなくなったので閉じているところか。何度も知らせないため
   closing?: boolean;
+  // アプリで新しく作った付箋か（起動時に開いたもの、外から追加されたもの、アーカイブから戻したものは含めない）
+  isNew?: boolean;
 }
 
 // メニューから付箋に戻せる、アーカイブした付箋
@@ -298,7 +300,7 @@ export default class PostManager {
   }
 
   // 付箋として開く。上限に達しているときは表示待ちにし、空きが出たら開く
-  open(fullPath: string) {
+  open(fullPath: string, {isNew = false} = {}) {
     // 自分で作った付箋は add() で開くので、あとから届くフォルダ監視の 'add' では開き直さない
     if (isOpen(fullPath) || this.#waiting.includes(fullPath)) {
       return;
@@ -350,6 +352,7 @@ export default class PostManager {
     this.onOpenCountChange();
 
     instance.path = fullPath;
+    instance.isNew = isNew;
     instances.set(window, instance);
 
     // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む
@@ -437,7 +440,7 @@ export default class PostManager {
     const fullPath = getNewFullPath(this.folder, extension);
     fs.writeFileSync(fullPath, '');
     // 空ファイルなので判定や書き込み完了を待たずにすぐ開く
-    this.open(fullPath);
+    this.open(fullPath, {isNew: true});
     return true;
   }
 
@@ -473,7 +476,8 @@ export default class PostManager {
         autoResize: instance.autoResize,
         fileName: isMarkitPost(file) ? null : file,
         markdown: isMarkdown(file),
-        text: isText(file)
+        text: isText(file),
+        isNew: instance.isNew === true
       };
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
@@ -506,6 +510,17 @@ export default class PostManager {
     });
     ipcMain.on('post:show', (e) => {
       const {window} = resolve(e.sender);
+      // 起動と同時に付箋を作ったときなど、先に開いた付箋の準備があとから終わっても、
+      // 新しく作った付箋からフォーカスを奪わず、その後ろに表示する
+      const newer = windows.slice(windows.indexOf(window) + 1)
+        .findLast((win) => instances.get(win)?.isNew && win.isVisible());
+      if (newer) {
+        window.showInactive();
+        headerHover.raise(window);
+        newer.moveTop();
+        headerHover.raise(newer);
+        return;
+      }
       window.show();
       headerHover.raise(window);
     });

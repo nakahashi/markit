@@ -2520,6 +2520,75 @@ test.describe('表示の上限', () => {
   });
 });
 
+test.describe('新しい付箋への入力', () => {
+  for (const [name, file, create] of [
+    ['＋ ボタン', 'post_1.md', (_app, post) => post.locator('.fa-plus').click()],
+    ['メニューの「新しい付箋」', 'post_1.md', (app) => clickMenu(app, '新しい付箋')],
+    ['メニューの「新しいテキストの付箋」', 'post_1.txt', (app) => clickMenu(app, '新しいテキストの付箋')]
+  ] as [string, string, (app: ElectronApplication, post: Page) => Promise<void>][]) {
+    test(`${name}で作ると、クリックせずに入力でき、フォーカスを外すと保存されること`, async ({app, post, postsDir}) => {
+      // 別の付箋を編集している途中で作る
+      await post.locator('#editor').fill('編集の途中');
+      const newWindow = app.waitForEvent('window');
+      await create(app, post);
+      const added = await newWindow;
+
+      const editor = added.locator('#editor');
+      await expect(editor).toBeFocused();
+      // 新しい付箋がアクティブになっていること
+      const window = await app.browserWindow(added);
+      const id = await window.evaluate((w) => w.id);
+      await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getFocusedWindow()?.id)).toBe(id);
+
+      await added.keyboard.type('# abc');
+      await expect(editor).toHaveValue('# abc');
+      await expect(editor).toBeFocused();
+      await expect(added.locator('.preview')).toHaveCount(0);
+
+      await editor.blur();
+      await expect.poll(() => fs.readFileSync(path.join(postsDir, file), 'utf8')).toBe('# abc');
+      await expect(added.locator('.preview')).toHaveCount(file.endsWith('.md') ? 1 : 0);
+
+      // 編集の途中だった付箋の内容も保存されること。テストでは OS のフォーカスが移らないので、ここで外す
+      await post.locator('#editor').blur();
+      await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8')).toBe('編集の途中');
+    });
+  }
+
+  test('先に開いた付箋の準備があとから終わっても、新しい付箋がアクティブのままになること', async ({app, post}) => {
+    const newWindow = app.waitForEvent('window');
+    await post.locator('.fa-plus').click();
+    const added = await newWindow;
+    const id = await (await app.browserWindow(added)).evaluate((w) => w.id);
+    const focusedId = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getFocusedWindow()?.id);
+    await expect.poll(focusedId).toBe(id);
+
+    // 先に開いた付箋の画面から、準備が終わったことがあとから届いた状態にする
+    await app.evaluate(({BrowserWindow, ipcMain}, newId) => {
+      const first = BrowserWindow.getAllWindows().find((w) => w.id !== newId && !w.webContents.getURL().endsWith('/menu.html'))!;
+      ipcMain.emit('post:show', {sender: first.webContents});
+    }, id);
+    expect(await focusedId()).toBe(id);
+  });
+
+  test.describe('アプリで作っていない空の付箋', () => {
+    test.use({initialPosts: {'post_0.md': ''}});
+
+    test('起動時に開いたものと、外から追加したものでは、入力欄にフォーカスを当てないこと', async ({app, post, postsDir}) => {
+      // 表示するまで待つと、フォーカスを当てる処理も終わっている
+      const isVisible = async (page: Page) => (await app.browserWindow(page)).evaluate((w) => w.isVisible());
+      await expect.poll(() => isVisible(post)).toBe(true);
+      await expect(post.locator('#editor')).not.toBeFocused();
+
+      const newWindow = app.waitForEvent('window');
+      fs.writeFileSync(path.join(postsDir, 'memo.md'), '');
+      const added = await newWindow;
+      await expect.poll(() => isVisible(added)).toBe(true);
+      await expect(added.locator('#editor')).not.toBeFocused();
+    });
+  });
+});
+
 test.describe('新しい付箋のファイル名', () => {
   // 以前の版の .txt と今の .md が混ざっていても、どちらかがある番号は使わない
   test.use({initialPosts: {'post_0.txt': 'a', 'post_1.md': 'b', 'post_3.md': 'd'}});

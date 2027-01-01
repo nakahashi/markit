@@ -46,6 +46,8 @@ export interface PostInit {
   markdown: boolean;
   // テキストファイル（.txt）か。ヘッダーのファイル名の前にテキストのマークを出す
   text: boolean;
+  // アプリで新しく作った付箋か。開いたらすぐに入力できるよう、入力欄にフォーカスを当てる
+  isNew: boolean;
 }
 
 // 設定の画面で表示・変更する設定
