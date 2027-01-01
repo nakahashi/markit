@@ -1518,32 +1518,35 @@ test.describe('ヘッダーの上のマウス', () => {
     const low = await place(lower, 300, 400, false);
     const up = await place(upper, 400, 300, true);
 
-    const shown = 'rgb(165, 165, 165)';
-    const hidden = 'rgb(248, 247, 182)';
-    const expectColors = async (lowerColor: string, upperColor: string) => {
-      for (const [page, color] of [[lower, lowerColor], [upper, upperColor]] as const) {
-        await expect(page.locator('.fa-plus')).toHaveCSS('color', color);
-        await expect(page.locator('.fa-archive')).toHaveCSS('color', color);
+    // 本物のカーソルが付箋の本文に重なっていると、:hover でボタンが見えてしまう。
+    // それに左右されないよう、消えたことは色ではなく、ヘッダーに乗った印のクラスで確かめる
+    const expectHovered = async (lowerHovered: boolean, upperHovered: boolean) => {
+      for (const [page, hovered] of [[lower, lowerHovered], [upper, upperHovered]] as const) {
+        await expect(page.locator('.post.header-hovered')).toHaveCount(hovered ? 1 : 0);
+        if (hovered) {
+          await expect(page.locator('.fa-plus')).toHaveCSS('color', 'rgb(165, 165, 165)');
+          await expect(page.locator('.fa-archive')).toHaveCSS('color', 'rgb(165, 165, 165)');
+        }
       }
     };
-    await expectColors(hidden, hidden);
+    await expectHovered(false, false);
 
     // 上の付箋のヘッダーの中央
     await moveCursor(up.x + 100, up.y + 15);
-    await expectColors(hidden, shown);
+    await expectHovered(false, true);
     // 上へ出る
     await moveCursor(up.x + 100, up.y - 1);
-    await expectColors(hidden, hidden);
+    await expectHovered(false, false);
     // 下の付箋のヘッダーの、重なっていないところ
     await moveCursor(low.x + 50, low.y + 15);
-    await expectColors(shown, hidden);
+    await expectHovered(true, false);
     // 下の付箋のヘッダーの、上の付箋に隠れたところ。本文の上では :hover に任せるので、どちらにも知らせない
     await moveCursor(low.x + 150, low.y + 15);
-    await expectColors(hidden, hidden);
+    await expectHovered(false, false);
 
     // 下の付箋を手前に出すと、同じ場所でも下の付箋のヘッダーになる
     await app.browserWindow(lower).then((window) => window.evaluate((w) => w.emit('focus')));
-    await expectColors(shown, hidden);
+    await expectHovered(true, false);
   });
 });
 
