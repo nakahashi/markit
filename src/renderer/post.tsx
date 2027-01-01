@@ -93,7 +93,7 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
-    const {content, autoResize, fileName, markdown, text} = await markit.init();
+    const {content, autoResize, fileName, markdown, text, isNew} = await markit.init();
     // タスクバーなどに出るウィンドウの名前
     document.title = fileName ?? 'markit';
     this.setState({ content, autoResize, fileName, markdown, text });
@@ -105,6 +105,10 @@ class Post extends React.Component<PostProps, PostViewState> {
       this.#focusedAt = event.timeStamp;
     });
     this.#height = window.innerHeight;
+    // 新しく作った付箋は、クリックせずに入力を始められるようにする。1 文字目から入力できるよう、表示する前に当てておく
+    if (isNew && content === '') {
+      document.getElementById('editor')?.focus();
+    }
     markit.show();
   }
 
