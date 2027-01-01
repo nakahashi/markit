@@ -1,5 +1,7 @@
 # markit（マーキ）
 
+[![pr-check](https://github.com/nakahashi/markit/actions/workflows/pr-check.yml/badge.svg?branch=main&event=push)](https://github.com/nakahashi/markit/actions/workflows/pr-check.yml?query=branch%3Amain+event%3Apush)
+
 markit は、デスクトップに付箋を貼れる macOS・Windows 用のアプリケーションです。
 
 付箋 1 枚が 1 つのテキストファイルに対応し、内容は互いに反映されます。なので、
