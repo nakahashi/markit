@@ -1,8 +1,7 @@
-import {execFile, execFileSync} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {promisify} from 'node:util';
 import {test, expect} from '@playwright/test';
 import {bundleOf, canReplace, downloadDmg, fetchLatestRelease, installDmg, isNewer, parseRelease} from '../src/main/update';
 
@@ -83,18 +82,26 @@ test.describe('dmg のアプリとの入れ替え', () => {
   };
   const versionOf = (app: string) => /ShortVersionString<\/key><string>([^<]+)/.exec(fs.readFileSync(path.join(app, 'Contents/Info.plist'), 'utf8'))?.[1];
 
-  // 0.2.1 のアプリを入れた場所に、change で変えた 0.3.0 のアプリの dmg で更新する
-  const update = async (dir: string, options: {id?: string; minimum?: string} = {}, change: (app: string) => void = () => {}) => {
+  const hdiutil = (...args: string[]) => execFileSync('/usr/bin/hdiutil', args, {encoding: 'utf8'});
+
+  // 0.2.1 のアプリを入れた場所に、change で変えた 0.3.0 のアプリの dmg で更新する。beforeInstall は更新の直前に呼ぶ
+  const update = async (dir: string, options: {id?: string; minimum?: string} = {}, change: (app: string) => void = () => {},
+    beforeInstall: (dmg: string) => void = () => {}) => {
     const installed = path.join(dir, 'Applications/markit.app');
     const next = path.join(dir, 'dmg/markit.app');
     makeApp(installed, '0.2.1');
     makeApp(next, '0.3.0', options);
     change(next);
-    const dmg = path.join(dir, 'markit.dmg');
-    await promisify(execFile)('/usr/bin/hdiutil', ['create', '-srcfolder', path.dirname(next), '-format', 'UDZO', dmg]);
+    // dmg の代わりに、同じように attach できる UDF のイメージを使う。dmg を作る hdiutil create は、中でディスクをつなぐので
+    // 数秒かかり、macOS の資源不足で失敗することもある。makehybrid はファイルを書くだけで済む（-hfs は署名の検証に通らない）
+    const dmg = path.join(dir, 'markit.iso');
+    hdiutil('makehybrid', '-quiet', '-udf', '-o', dmg, path.dirname(next));
+    beforeInstall(dmg);
     const error = await installDmg(dmg, installed, '0.3.0', '15.0').then(() => null, (reason: unknown) => String(reason));
     // 作業用のフォルダを残さない
     expect(fs.readdirSync(path.dirname(installed))).toEqual(['markit.app']);
+    // dmg をつないだままにしない
+    expect(hdiutil('info')).not.toContain(dmg);
     return {error, version: versionOf(installed)};
   };
 
@@ -105,14 +112,19 @@ test.describe('dmg のアプリとの入れ替え', () => {
 
   test('別のアプリ、壊れたアプリ、この macOS で動かないアプリには入れ替えないこと', async () => {
     const testInfo = test.info();
-    // dmg を作るのに時間がかかるので、同時に進める
-    const [other, tampered, tooNew] = await Promise.all([
-      update(testInfo.outputPath('other'), {id: 'com.example.other'}),
-      update(testInfo.outputPath('tampered'), {}, (app) => fs.appendFileSync(path.join(app, 'Contents/Info.plist'), '\n')),
-      update(testInfo.outputPath('too-new'), {minimum: '16.0'})
-    ]);
+    // 同時につなぐと、macOS の資源不足で attach が失敗することがあるので、1 つずつ進める
+    const other = await update(testInfo.outputPath('other'), {id: 'com.example.other'});
+    const tampered = await update(testInfo.outputPath('tampered'), {}, (app) => fs.appendFileSync(path.join(app, 'Contents/Info.plist'), '\n'));
+    const tooNew = await update(testInfo.outputPath('too-new'), {minimum: '16.0'});
     expect(other).toEqual({error: expect.stringContaining('一致しません'), version: '0.2.1'});
     expect(tampered).toEqual({error: expect.stringContaining('codesign'), version: '0.2.1'});
     expect(tooNew).toEqual({error: expect.stringContaining('macOS 16.0 以降が必要'), version: '0.2.1'});
+  });
+
+  test('dmg をマウントできなかったときは、元のアプリを残し、dmg の接続も外すこと', async () => {
+    const testInfo = test.info();
+    // マウントせずにつないでおくと、attach が必ず失敗し、デバイスだけが残った状態になる
+    const result = await update(testInfo.outputPath(), {}, undefined, (dmg) => hdiutil('attach', dmg, '-nomount'));
+    expect(result).toEqual({error: expect.stringContaining('hdiutil attach'), version: '0.2.1'});
   });
 });
