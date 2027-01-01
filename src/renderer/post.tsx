@@ -56,6 +56,8 @@ interface PostViewState {
   text: boolean;
   // 入力欄で編集しているか。Markdown のファイルでは、編集していないあいだプレビューを表示する
   editing: boolean;
+  // ヘッダーにマウスが乗っているか。ヘッダーでは CSS の :hover が効かないので、メインプロセスから知らせてもらう
+  headerHovered: boolean;
 }
 
 // ウィンドウにフォーカスが来てから、この時間内に押したクリックはフォーカスのためのクリックとみなす（ミリ秒）
@@ -82,6 +84,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     markdown: false,
     text: false,
     editing: false,
+    headerHovered: false,
   };
 
   componentDidMount() {
@@ -95,6 +98,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     document.title = fileName ?? 'markit';
     this.setState({ content, autoResize, fileName, markdown, text });
     markit.onContentChanged(this.handleFileUpdate);
+    markit.onHeaderHover((headerHovered) => this.setState({ headerHovered }));
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('focus', (event) => {
@@ -327,7 +331,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     const {fileName} = this.state;
 
     return (
-      <div className="post fix-height">
+      <div className={`post fix-height${this.state.headerHovered ? ' header-hovered' : ''}`}>
         <div className="header fix-width">
           <HeaderButton icon="fa-plus" label="新しい付箋" shortcutKey="N" onClick={this.handlePlus}/>
           <span className="file-label">

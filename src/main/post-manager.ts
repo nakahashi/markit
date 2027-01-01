@@ -7,6 +7,7 @@ import type {AppStatus, ImageInput, PostInit, PostState} from '../shared/types';
 import {devServerUrl} from './dev-server';
 import {formatDate} from './format-date';
 import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
+import {headerHover} from './header-hover';
 import {findPostImages, findUnusedImages, readHead, removeImages, saveImage, type PostImages} from './image-store';
 import {realPathInside} from './inside';
 
@@ -98,6 +99,7 @@ export default class PostManager {
         window.restore();
       }
       window.show();
+      headerHover.raise(window);
     }
   }
 
@@ -344,6 +346,7 @@ export default class PostManager {
     }
 
     windows.push(window);
+    headerHover.add(window);
     this.onOpenCountChange();
 
     instance.path = fullPath;
@@ -501,7 +504,11 @@ export default class PostManager {
       const [width, height] = window.getSize();
       window.setSize(width, height + delta);
     });
-    ipcMain.on('post:show', (e) => resolve(e.sender).window.show());
+    ipcMain.on('post:show', (e) => {
+      const {window} = resolve(e.sender);
+      window.show();
+      headerHover.raise(window);
+    });
     ipcMain.on('post:open-link', (_e, url: string) => openExternal(url));
   }
 

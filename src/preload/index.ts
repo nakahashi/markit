@@ -22,6 +22,10 @@ const api = {
   isDiskFile: (file: File): boolean => webUtils.getPathForFile(file) !== '',
   onContentChanged: (callback: (content: string) => void) => {
     ipcRenderer.on('post:content-changed', (_e, content: string) => callback(content));
+  },
+  // ヘッダーにマウスが乗ったか、外れたか（ドラッグ領域なので、画面では分からない）
+  onHeaderHover: (callback: (hovered: boolean) => void) => {
+    ipcRenderer.on('post:header-hover', (_e, hovered: boolean) => callback(hovered));
   }
 };
 

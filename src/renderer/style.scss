@@ -23,12 +23,18 @@ $color-file-name: #A09E68;
 $color-yellow-header: #F8F7B6;
 $color-yellow-editor: #FDFCC1;
 
+// マウスが外れてから、ヘッダーのボタンを消すまでの時間。本文からヘッダーへ動かしたとき、
+// ヘッダーに乗ったという知らせがメインプロセスから届くまでのあいだに、ボタンがちらつかないようにする
+$hide-delay: 0.2s;
+
 .post {
   padding: 30px 0 0px;
   margin: 0;
   overflow: hidden;
-  &:hover .header {
+  // ヘッダーはドラッグ領域で :hover が効かないので、メインプロセスが調べて .header-hovered を付ける
+  &:hover .header, &.header-hovered .header {
     color: $color-button-font;
+    transition: none;
   }
 }
 
@@ -44,6 +50,7 @@ $color-yellow-editor: #FDFCC1;
 .header {
   background-color: $color-yellow-header;
   -webkit-app-region: drag;
+  // src/shared/types.ts の HEADER_HEIGHT と揃える
   height: 30px;
   padding: 8px 15px 0;
   // + を左端、アーカイブを右端に置く
@@ -56,9 +63,7 @@ $color-yellow-editor: #FDFCC1;
   // ボタンの案内を本文の上に重ねる
   z-index: 1;
   color: $color-yellow-header;
-  &:hover {
-    color: $color-button-font;
-  }
+  transition: color 0s $hide-delay;
 }
 
 .dragholl {

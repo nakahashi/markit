@@ -1494,6 +1494,59 @@ test('ヘッダーのボタンにマウスを乗せると、名前とショー�
   }
 });
 
+test.describe('ヘッダーの上のマウス', () => {
+  test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b'}});
+
+  // E2E のマウス操作はドラッグ領域でもページに届き、本物の動きと違うので、OS のカーソルの位置を差し替えて確かめる
+  test('ヘッダーに乗せるとボタンが見え、外すと消え、重なった下の付箋では見えないこと', async ({app, post: _post}) => {
+    await expect.poll(async () => (await shownContents(app)).length).toBe(2);
+    const moveCursor = (x: number, y: number) => app.evaluate(({screen}, point) => {
+      Object.assign(screen, {getCursorScreenPoint: () => point});
+    }, {x, y});
+    await moveCursor(0, 0);
+
+    // 2 枚を重ねる。上の付箋の本文が、下の付箋のヘッダーの右側に重なる
+    const place = (page: Page, x: number, y: number, front: boolean) =>
+      app.browserWindow(page).then((window) => window.evaluate((w, to) => {
+        w.setBounds({x: to.x, y: to.y, width: 200, height: 200});
+        if (to.front) {
+          w.emit('focus');
+        }
+        return w.getBounds();
+      }, {x, y, front}));
+    const [lower, upper] = app.windows();
+    const low = await place(lower, 300, 400, false);
+    const up = await place(upper, 400, 300, true);
+
+    const shown = 'rgb(165, 165, 165)';
+    const hidden = 'rgb(248, 247, 182)';
+    const expectColors = async (lowerColor: string, upperColor: string) => {
+      for (const [page, color] of [[lower, lowerColor], [upper, upperColor]] as const) {
+        await expect(page.locator('.fa-plus')).toHaveCSS('color', color);
+        await expect(page.locator('.fa-archive')).toHaveCSS('color', color);
+      }
+    };
+    await expectColors(hidden, hidden);
+
+    // 上の付箋のヘッダーの中央
+    await moveCursor(up.x + 100, up.y + 15);
+    await expectColors(hidden, shown);
+    // 上へ出る
+    await moveCursor(up.x + 100, up.y - 1);
+    await expectColors(hidden, hidden);
+    // 下の付箋のヘッダーの、重なっていないところ
+    await moveCursor(low.x + 50, low.y + 15);
+    await expectColors(shown, hidden);
+    // 下の付箋のヘッダーの、上の付箋に隠れたところ。本文の上では :hover に任せるので、どちらにも知らせない
+    await moveCursor(low.x + 150, low.y + 15);
+    await expectColors(hidden, hidden);
+
+    // 下の付箋を手前に出すと、同じ場所でも下の付箋のヘッダーになる
+    await app.browserWindow(lower).then((window) => window.evaluate((w) => w.emit('focus')));
+    await expectColors(shown, hidden);
+  });
+});
+
 test('+ボタンで新しい付箋が追加されること', async ({app, post, postsDir}) => {
   const newWindow = app.waitForEvent('window');
   await post.locator('.fa-plus').click();
