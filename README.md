@@ -92,6 +92,7 @@ npm run dist:win  # Windows 用の zip を lib/ に作る
 
 コミットメッセージは [.gitmessage.txt](.gitmessage.txt) の書式で書きます。`npm install` のときに、git のテンプレートとして設定されます。
 
+- [開発の流れ](docs/factory.md): Issue から公開までの進め方と、ソフトウェアファクトリーの用語
 - [セキュリティ](docs/security.md): 気をつけることと、今の対処
 - [リリース手順](docs/release.md)
 
