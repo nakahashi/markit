@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {Readable, Writable} from 'node:stream';
 import electronPath from 'electron';
-import type {ElectronApplication, Page, TestInfo} from '@playwright/test';
+import type {ElectronApplication, Locator, Page, TestInfo} from '@playwright/test';
 import {test, expect} from './fixtures';
 import type {AppStatus} from '../src/shared/types';
 
@@ -712,6 +712,72 @@ test.describe('キーでの編集とプレビューの切り替え', () => {
       await expect(checkbox).not.toBeChecked();
       await expect.poll(() => fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toContain('- [ ] やること');
       await expect(post.locator('.preview')).toBeVisible();
+    });
+  });
+});
+
+// 画面で見える行ごとの文字。HTML の中の改行文字ではなく、文字が表示された高さで行を分ける
+const visibleLines = (locator: Locator) => locator.evaluate((el) => {
+  const lines: {top: number; text: string}[] = [];
+  const walker = el.ownerDocument.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+  const range = el.ownerDocument.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? '';
+    for (let i = 0; i < text.length; i++) {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rect = range.getBoundingClientRect();
+      if (text[i].trim() === '' || rect.height === 0) {
+        continue;
+      }
+      const last = lines.at(-1);
+      if (last && Math.abs(last.top - rect.top) < rect.height / 2) {
+        last.text += text[i];
+      } else {
+        lines.push({top: rect.top, text: text[i]});
+      }
+    }
+  }
+  return lines.map((line) => line.text);
+});
+
+test.describe('Markdown のプレビューの改行', () => {
+  const content = '一\n二\n\n- 三\n  四\n- 五\n\n> 六\n> 七';
+  const crlf = '一\r\n二\r\n\r\n- [ ] 三\r\n  四\r\n- [ ] 五\r\n  六\r\n';
+  test.use({initialPosts: {'memo.md': content}});
+
+  test('段落・リスト・引用の中の 1 つだけの改行で行を分け、ファイルは変えないこと', async ({post, postsDir}) => {
+    const preview = post.locator('.preview');
+    await expect.poll(() => visibleLines(preview.locator('> p'))).toEqual(['一', '二']);
+    expect(await visibleLines(preview.locator('li').first())).toEqual(['三', '四']);
+    expect(await visibleLines(preview.locator('blockquote'))).toEqual(['六', '七']);
+    expect(fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toBe(content);
+  });
+
+  test('行末の空白 2 つや \\ による改行を、二重にしないこと', async ({post, postsDir}) => {
+    const paragraph = post.locator('.preview p');
+    fs.writeFileSync(path.join(postsDir, 'memo.md'), '甲\n乙\n丙');
+    await expect.poll(() => visibleLines(paragraph)).toEqual(['甲', '乙', '丙']);
+    const height = (await paragraph.boundingBox())?.height;
+
+    fs.writeFileSync(path.join(postsDir, 'memo.md'), '子  \n丑\\\n寅');
+    await expect.poll(() => visibleLines(paragraph)).toEqual(['子', '丑', '寅']);
+    expect((await paragraph.boundingBox())?.height).toBe(height);
+  });
+
+  test.describe('改行コードが CRLF のとき', () => {
+    test.use({initialPosts: {'memo.md': crlf}});
+
+    test('同じように行を分け、チェックを切り替えた項目だけを書き換えること', async ({post, postsDir}) => {
+      const file = path.join(postsDir, 'memo.md');
+      const preview = post.locator('.preview');
+      await expect.poll(() => visibleLines(preview)).toEqual(['一', '二', '三', '四', '五', '六']);
+      expect(fs.readFileSync(file, 'utf8')).toBe(crlf);
+
+      await preview.locator('input').nth(1).click();
+      await expect(preview.locator('input').nth(1)).toBeChecked();
+      await expect(preview.locator('input').nth(0)).not.toBeChecked();
+      await expect.poll(() => fs.readFileSync(file, 'utf8')).toBe(crlf.replace('[ ] 五', '[x] 五'));
     });
   });
 });
@@ -2648,6 +2714,75 @@ test.describe('表示の上限', () => {
     expect(fs.existsSync(path.join(postsDir, 'post_3.md'))).toBe(false);
     expect(await windowCount(app)).toBe(2);
     await app.close();
+  });
+});
+
+test.describe('新しい付箋への入力', () => {
+  for (const [name, file, create] of [
+    ['＋ ボタン', 'post_1.md', (_app, post) => post.locator('.fa-plus').click()],
+    ['メニューの「新しい付箋」', 'post_1.md', (app) => clickMenu(app, '新しい付箋')],
+    ['メニューの「新しいテキストの付箋」', 'post_1.txt', (app) => clickMenu(app, '新しいテキストの付箋')]
+  ] as [string, string, (app: ElectronApplication, post: Page) => Promise<void>][]) {
+    test(`${name}で作ると、クリックせずに入力でき、フォーカスを外すと保存されること`, async ({app, post, postsDir}) => {
+      // 別の付箋を編集している途中で作る
+      await post.locator('#editor').fill('編集の途中');
+      const newWindow = app.waitForEvent('window');
+      await create(app, post);
+      const added = await newWindow;
+
+      const editor = added.locator('#editor');
+      await expect(editor).toBeFocused();
+      // 新しい付箋がアクティブになっていること
+      const window = await app.browserWindow(added);
+      const id = await window.evaluate((w) => w.id);
+      await expect.poll(() => app.evaluate(({BrowserWindow}) => BrowserWindow.getFocusedWindow()?.id)).toBe(id);
+
+      await added.keyboard.type('# abc');
+      await expect(editor).toHaveValue('# abc');
+      await expect(editor).toBeFocused();
+      await expect(added.locator('.preview')).toHaveCount(0);
+
+      await editor.blur();
+      await expect.poll(() => fs.readFileSync(path.join(postsDir, file), 'utf8')).toBe('# abc');
+      await expect(added.locator('.preview')).toHaveCount(file.endsWith('.md') ? 1 : 0);
+
+      // 編集の途中だった付箋の内容も保存されること。テストでは OS のフォーカスが移らないので、ここで外す
+      await post.locator('#editor').blur();
+      await expect.poll(() => fs.readFileSync(path.join(postsDir, 'post_0.txt'), 'utf8')).toBe('編集の途中');
+    });
+  }
+
+  test('先に開いた付箋の準備があとから終わっても、新しい付箋がアクティブのままになること', async ({app, post}) => {
+    const newWindow = app.waitForEvent('window');
+    await post.locator('.fa-plus').click();
+    const added = await newWindow;
+    const id = await (await app.browserWindow(added)).evaluate((w) => w.id);
+    const focusedId = () => app.evaluate(({BrowserWindow}) => BrowserWindow.getFocusedWindow()?.id);
+    await expect.poll(focusedId).toBe(id);
+
+    // 先に開いた付箋の画面から、準備が終わったことがあとから届いた状態にする
+    await app.evaluate(({BrowserWindow, ipcMain}, newId) => {
+      const first = BrowserWindow.getAllWindows().find((w) => w.id !== newId && !w.webContents.getURL().endsWith('/menu.html'))!;
+      ipcMain.emit('post:show', {sender: first.webContents});
+    }, id);
+    expect(await focusedId()).toBe(id);
+  });
+
+  test.describe('アプリで作っていない空の付箋', () => {
+    test.use({initialPosts: {'post_0.md': ''}});
+
+    test('起動時に開いたものと、外から追加したものでは、入力欄にフォーカスを当てないこと', async ({app, post, postsDir}) => {
+      // 表示するまで待つと、フォーカスを当てる処理も終わっている
+      const isVisible = async (page: Page) => (await app.browserWindow(page)).evaluate((w) => w.isVisible());
+      await expect.poll(() => isVisible(post)).toBe(true);
+      await expect(post.locator('#editor')).not.toBeFocused();
+
+      const newWindow = app.waitForEvent('window');
+      fs.writeFileSync(path.join(postsDir, 'memo.md'), '');
+      const added = await newWindow;
+      await expect.poll(() => isVisible(added)).toBe(true);
+      await expect(added.locator('#editor')).not.toBeFocused();
+    });
   });
 });
 
