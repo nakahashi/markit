@@ -775,10 +775,12 @@ test.describe('Markdown の入力欄のリスト', () => {
     await editor.press(TEXT_START);
     await editor.press(LINE_END);
     const scrollTop = () => editor.evaluate((el) => el.scrollTop);
-    await expect.poll(scrollTop).toBe(0);
+    // 先頭の行を見せるスクロールは、入力欄の上の余白の分（数 px）を残して止まるので、0 とは限らない
+    await expect.poll(scrollTop).toBeLessThanOrEqual(20);
+    const before = await scrollTop();
     await editor.press('Enter');
     await expect(editor).toHaveValue(`- 項目 0\n- \n${lines.slice('- 項目 0\n'.length)}\n- `);
-    await expect.poll(scrollTop).toBe(0);
+    await expect.poll(scrollTop).toBe(before);
   });
 
   test('Shift+Enter では普通の改行になり、続けた記号は取り消せること', async ({post}) => {
