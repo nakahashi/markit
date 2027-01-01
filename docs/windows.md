@@ -2,7 +2,7 @@
 
 Windows 版に残っている課題をまとめたものです。今の振る舞いは [外部仕様](spec.md) を参照してください。
 
-E2E は GitHub Actions の Windows で通ることを確かめています（`e2e-win.yml` を手動で起動する。配布用の zip が起動することも確かめ、zip を Artifacts に残す）。Windows の実機ではまだ確認していません。
+E2E は GitHub Actions の Windows で通ることを確かめています（`e2e-win.yml`。実装コードを変えた PR では自動で動き、手動でも起動できる。配布用の zip が起動することも確かめ、zip を Artifacts に残す）。Windows の実機ではまだ確認していません。
 
 ## 残っていること
 
