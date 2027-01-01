@@ -532,6 +532,17 @@ export default class PostManager {
     return instances.has(window);
   }
 
+  // 編集中の付箋をプレビューにできるか。Markdown ではない付箋と、内容が空の付箋にはプレビューがない
+  canPreview(webContents: WebContents): boolean {
+    const {instance} = resolve(webContents);
+    return isMarkdown(path.basename(instance.path)) && Boolean(instance.draft ?? readPost(instance.path));
+  }
+
+  // 付箋をプレビューにする。保存は、画面が入力欄からフォーカスを外すときにする
+  showPreview(webContents: WebContents) {
+    webContents.send('post:show-preview');
+  }
+
   // 付箋ファイルをアーカイブフォルダに移して付箋を閉じる。確認はしない（付箋フォルダに戻せるため）
   archive(webContents: WebContents) {
     const {window, instance} = resolve(webContents);
