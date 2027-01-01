@@ -1,6 +1,7 @@
 # PR に /fix で始まるコメントを書くと、Claude が指摘を直して同じブランチへ push する（ファクトリーの修正タスク）
 # 手順は .claude/skills/fix-pr/SKILL.md。PR のマージと Issue を閉じるのは人がやる
 # Ubuntu で動くので、回せるのは typecheck・lint・build まで。E2E は PR を手元で確かめるときに回す
+# e2e-win と e2e-mac が失敗していれば、そのログを Claude に渡す
 name: factory-fix
 
 # 入口の factory.yml から呼ばれる。起動の条件と、起動できる人の制限はそちらにある
@@ -16,8 +17,9 @@ jobs:
   fix:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Claude GitHub App のトークンを OIDC で受け取るために id-token: write が要る
+    # Claude GitHub App のトークンを OIDC で受け取るために id-token: write が要る。actions: read は E2E のログを取るため
     permissions:
+      actions: read
       contents: write
       issues: write
       pull-requests: write
@@ -118,6 +120,24 @@ jobs:
             --jq '.data.repository.pullRequest.reviewThreads
               | {hasNextPage: .pageInfo.hasNextPage, threads: [.nodes[] | select(.isResolved | not)]}' \
             > /tmp/factory-fix/review-threads.json
+
+      # E2E の最新の結果と、失敗していればそのログを、Claude が読めるファイルに置く
+      # スクリプトは main のものを使う。作業ツリーは PR のブランチなので、古い PR には入っておらず、PR 側のコードにトークンを渡すことにもなるため
+      # 取れなくても本題は続ける。取れなかったことは Claude に伝わるようにする
+      - name: Fetch E2E failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+        run: |
+          script="$RUNNER_TEMP/e2e-failures.mjs"
+          if ! gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$REPO/contents/.github/scripts/e2e-failures.mjs?ref=$DEFAULT_BRANCH" > "$script" \
+            || ! node "$script" /tmp/factory-fix/e2e.txt; then
+            echo "::warning::E2E の結果を取れませんでした"
+            printf '# E2E の最新の結果\n\n- e2e-win: 取得失敗\n- e2e-mac: 取得失敗\n' > /tmp/factory-fix/e2e.txt
+          fi
 
       # 権限の設定を作業ツリーの外に作り、下のアクションの settings で渡す。中身は factory-implement.yml と同じ
       # factory-implement.yml のように .claude/settings.json を書き換えないのは、PR のイベントではアクションが .claude/ を
