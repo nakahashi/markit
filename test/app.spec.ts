@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {Readable, Writable} from 'node:stream';
 import electronPath from 'electron';
-import type {ElectronApplication, Page, TestInfo} from '@playwright/test';
+import type {ElectronApplication, Locator, Page, TestInfo} from '@playwright/test';
 import {test, expect} from './fixtures';
 import type {AppStatus} from '../src/shared/types';
 
@@ -625,6 +625,72 @@ test.describe('Markdown のプレビュー', () => {
     fs.writeFileSync(path.join(postsDir, 'memo.md'), '- 外で書いた');
 
     await expect(post.locator('.preview li')).toHaveText('外で書いた');
+  });
+});
+
+// 画面で見える行ごとの文字。HTML の中の改行文字ではなく、文字が表示された高さで行を分ける
+const visibleLines = (locator: Locator) => locator.evaluate((el) => {
+  const lines: {top: number; text: string}[] = [];
+  const walker = el.ownerDocument.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+  const range = el.ownerDocument.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent ?? '';
+    for (let i = 0; i < text.length; i++) {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rect = range.getBoundingClientRect();
+      if (text[i].trim() === '' || rect.height === 0) {
+        continue;
+      }
+      const last = lines.at(-1);
+      if (last && Math.abs(last.top - rect.top) < rect.height / 2) {
+        last.text += text[i];
+      } else {
+        lines.push({top: rect.top, text: text[i]});
+      }
+    }
+  }
+  return lines.map((line) => line.text);
+});
+
+test.describe('Markdown のプレビューの改行', () => {
+  const content = '一\n二\n\n- 三\n  四\n- 五\n\n> 六\n> 七';
+  const crlf = '一\r\n二\r\n\r\n- [ ] 三\r\n  四\r\n- [ ] 五\r\n  六\r\n';
+  test.use({initialPosts: {'memo.md': content}});
+
+  test('段落・リスト・引用の中の 1 つだけの改行で行を分け、ファイルは変えないこと', async ({post, postsDir}) => {
+    const preview = post.locator('.preview');
+    await expect.poll(() => visibleLines(preview.locator('> p'))).toEqual(['一', '二']);
+    expect(await visibleLines(preview.locator('li').first())).toEqual(['三', '四']);
+    expect(await visibleLines(preview.locator('blockquote'))).toEqual(['六', '七']);
+    expect(fs.readFileSync(path.join(postsDir, 'memo.md'), 'utf8')).toBe(content);
+  });
+
+  test('行末の空白 2 つや \\ による改行を、二重にしないこと', async ({post, postsDir}) => {
+    const paragraph = post.locator('.preview p');
+    fs.writeFileSync(path.join(postsDir, 'memo.md'), '甲\n乙\n丙');
+    await expect.poll(() => visibleLines(paragraph)).toEqual(['甲', '乙', '丙']);
+    const height = (await paragraph.boundingBox())?.height;
+
+    fs.writeFileSync(path.join(postsDir, 'memo.md'), '子  \n丑\\\n寅');
+    await expect.poll(() => visibleLines(paragraph)).toEqual(['子', '丑', '寅']);
+    expect((await paragraph.boundingBox())?.height).toBe(height);
+  });
+
+  test.describe('改行コードが CRLF のとき', () => {
+    test.use({initialPosts: {'memo.md': crlf}});
+
+    test('同じように行を分け、チェックを切り替えた項目だけを書き換えること', async ({post, postsDir}) => {
+      const file = path.join(postsDir, 'memo.md');
+      const preview = post.locator('.preview');
+      await expect.poll(() => visibleLines(preview)).toEqual(['一', '二', '三', '四', '五', '六']);
+      expect(fs.readFileSync(file, 'utf8')).toBe(crlf);
+
+      await preview.locator('input').nth(1).click();
+      await expect(preview.locator('input').nth(1)).toBeChecked();
+      await expect(preview.locator('input').nth(0)).not.toBeChecked();
+      await expect.poll(() => fs.readFileSync(file, 'utf8')).toBe(crlf.replace('[ ] 五', '[x] 五'));
+    });
   });
 });
 
