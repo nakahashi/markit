@@ -26,6 +26,43 @@ function pastedImages(data: DataTransfer): File[] {
   return images.some((file) => markit.isDiskFile(file)) || !data.getData('text/plain') ? images : [];
 }
 
+// テキストエリアのカーソルの行が見える位置まで、スクロールする。すでに見えているときは動かさない。
+// execCommand で入れた文字や setSelectionRange ではカーソルまでスクロールされないので、同じ見た目の鏡の要素で行の位置を測る
+function scrollCaretIntoView(textarea: HTMLTextAreaElement) {
+  const style = getComputedStyle(textarea);
+  const mirror = document.createElement('div');
+  for (const name of ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'letterSpacing', 'lineHeight',
+    'tabSize', 'textIndent', 'textTransform', 'wordSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) {
+    mirror.style[name] = style[name];
+  }
+  Object.assign(mirror.style, {
+    position: 'absolute',
+    visibility: 'hidden',
+    top: '0',
+    left: '0',
+    width: `${textarea.clientWidth}px`,
+    border: '0',
+    // 幅は、スクロールバーを除いた入力欄の内側（余白を含む）に合わせる
+    boxSizing: 'border-box',
+    whiteSpace: 'pre-wrap',
+    overflowWrap: 'break-word',
+  });
+  mirror.textContent = `${textarea.value.slice(0, textarea.selectionEnd)}​`;
+  document.body.appendChild(mirror);
+  const paddingTop = parseFloat(style.paddingTop) || 0;
+  const paddingBottom = parseFloat(style.paddingBottom) || 0;
+  const fontSize = parseFloat(style.fontSize) || 16;
+  const lineHeight = parseFloat(style.lineHeight) || fontSize * 1.2;
+  const bottom = mirror.offsetHeight;
+  mirror.remove();
+  const top = bottom - paddingBottom - lineHeight;
+  if (bottom > textarea.scrollTop + textarea.clientHeight) {
+    textarea.scrollTop = bottom - textarea.clientHeight;
+  } else if (top - paddingTop < textarea.scrollTop) {
+    textarea.scrollTop = Math.max(0, top - paddingTop);
+  }
+}
+
 // Markdown マーク（https://github.com/dcurtis/markdown-mark 、CC0）。色は文字色に合わせる
 function MarkdownIcon() {
   return (
@@ -260,6 +297,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (edit.cursor !== undefined) {
       textarea.setSelectionRange(edit.from + edit.cursor, edit.from + edit.cursor);
     }
+    scrollCaretIntoView(textarea);
   }
 
   handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -315,6 +353,9 @@ class Post extends React.Component<PostProps, PostViewState> {
     if (this.state.editing && document.activeElement?.id === 'editor') {
       // Cmd+Z で取り消せるよう、入力として入れる（handleChange も呼ばれる）
       document.execCommand('insertText', false, text);
+      if (document.activeElement instanceof HTMLTextAreaElement) {
+        scrollCaretIntoView(document.activeElement);
+      }
       return;
     }
     const content = appendBlock(this.state.content, text);
