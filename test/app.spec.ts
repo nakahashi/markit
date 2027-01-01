@@ -1833,6 +1833,35 @@ test.describe('アーカイブから戻す', () => {
     fs.unlinkSync(path.join(postsDir, 'archive', '2020-01-01_000000_a.txt'));
     await expect.poll(() => restoreLabels(app)).toEqual(empty);
   });
+
+  test('アーカイブフォルダに置いたファイルがすぐに消えても、メニューに残さないこと', async ({launch, postsDir}) => {
+    putArchives(postsDir, {'2020-01-01_000000_old.txt': 'old'});
+    const app = await launch();
+    await expect.poll(() => restoreLabels(app)).toEqual(['old — 2020/1/1 0:00', 'アーカイブを開く']);
+    await app.evaluate(({Menu}) => {
+      const item = Menu.getApplicationMenu()?.items.find((menu) => menu.label === 'ファイル')?.submenu?.items
+        .find((menu) => menu.label === 'アーカイブから戻す')?.submenu?.items[0];
+      Reflect.set(globalThis, 'oldItem', item);
+    });
+    // 消したことがメニューに出れば、監視の準備は終わっていて、メニューを作り直す予定も残っていない
+    fs.unlinkSync(path.join(postsDir, 'archive', '2020-01-01_000000_old.txt'));
+    await expect.poll(() => restoreLabels(app)).toEqual(empty);
+
+    // 監視のイベントより先に「置く → メニューに載る → 消す」が終わるよう、メインプロセスで続けて行う。
+    // もうないファイルの項目を選ぶと、戻すのに失敗したあと、その場でメニューが作り直される
+    const labels = await app.evaluate(({Menu}, file) => {
+      const {writeFileSync, unlinkSync} = process.getBuiltinModule('fs');
+      writeFileSync(file, 'secret');
+      (Reflect.get(globalThis, 'oldItem') as Electron.MenuItem).click();
+      const shown = Menu.getApplicationMenu()?.items.find((menu) => menu.label === 'ファイル')?.submenu?.items
+        .find((menu) => menu.label === 'アーカイブから戻す')?.submenu?.items.map((menu) => menu.label);
+      unlinkSync(file);
+      return shown;
+    }, path.join(postsDir, 'archive', '2020-01-02_000000_a.txt'));
+    expect(labels).toContain('secret — 2020/1/2 0:00');
+    await expect.poll(() => restoreLabels(app)).toEqual(empty);
+    await app.close();
+  });
 });
 
 test.describe('右クリックメニュー', () => {

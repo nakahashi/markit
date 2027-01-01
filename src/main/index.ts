@@ -385,6 +385,19 @@ function watchFolder() {
       updateMenuSoon();
     }
   });
+  // 書き込みが落ち着く前に消えたファイルは、'add' も 'unlink' も届かない。その前にメニューに載っていると残ってしまうので、
+  // アーカイブフォルダとその中の増減は、落ち着くのを待たない 'raw' でも受け取る。
+  // 'change' は、Windows ではメニューを作るための読み取りでも届くことがあり、作り直しを繰り返しかねないので使わない
+  watcher.on('raw', (event, file, details) => {
+    const {watchedPath} = details as {watchedPath?: string};
+    if (event !== 'rename' || !watchedPath) {
+      return;
+    }
+    const changed = path.resolve(watchedPath, file ?? '');
+    if (changed === archiveFolder || path.dirname(changed) === archiveFolder) {
+      updateMenuSoon();
+    }
+  });
   // 監視の準備が終わる前に増えたファイルは、イベントが届かないことがあるので、終わったら見直す
   watcher.on('ready', () => {
     if (postManager.folder === folder) {
