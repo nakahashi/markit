@@ -1,13 +1,37 @@
-# Windows で E2E を全件回し、配布用の zip を作って起動を確かめる。手動（Actions の画面の Run workflow か gh workflow run e2e-win.yml）でだけ起動する
+# Windows で E2E を全件回し、配布用の zip を作って起動を確かめる
+# 実装コードを変えた PR では自動で動く。手動（Actions の画面の Run workflow か gh workflow run e2e-win.yml）でも起動できる
 # release.yml からも呼び、ここで起動を確かめた zip をそのまま公開する
-# PR の必須チェックにはしない。macOS は e2e-mac.yml
+# PR の必須チェックにはしない。paths に当てはまらない PR では動かず、必須にすると待ち続けるため。macOS は e2e-mac.yml
 name: e2e-win
 
 on:
+  # アプリの動きやテストの結果に影響するファイルだけ。最後の push だけでなく、PR 全体の差分で判定される
+  pull_request:
+    paths:
+      # アプリのコード
+      - src/**
+      - vendor/**
+      - icons/**
+      # テスト
+      - test/**
+      - playwright.config.ts
+      # 依存とビルドの設定
+      - package.json
+      - package-lock.json
+      - .npmrc
+      - mise.toml
+      - electron.vite.config.ts
+      - tsconfig*.json
   workflow_dispatch:
   workflow_call:
 
 permissions: {}
+
+# 同じ PR の古い実行は取り消す。手動と release.yml からの実行は 1 回ずつ別のグループにして、取り消しも待ちの置き換えも起きないようにする
+# release.yml から呼ばれたときの github.event_name は、呼び出し元の workflow_dispatch になる
+concurrency:
+  group: e2e-win-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   e2e:
