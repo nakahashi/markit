@@ -3,7 +3,8 @@ import {watch} from 'chokidar';
 import {isUtf8} from 'buffer';
 import path from 'path';
 import fs from 'fs';
-import type {AppStatus, ImageInput, PostInit, PostState} from '../shared/types';
+import {INITIAL_FONT, parseFont} from '../shared/font';
+import type {AppStatus, ImageInput, PostFont, PostInit, PostState} from '../shared/types';
 import {devServerUrl} from './dev-server';
 import {formatDate} from './format-date';
 import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
@@ -64,7 +65,7 @@ const MAX_UNOPENABLE_LINES = 10;
 // 新しく作る付箋の拡張子（Markdown かプレーンテキストか）
 export type NewPostExtension = 'md' | 'txt';
 
-const newInstance = (): Instance => ({path: '', bounds: {}, autoResize: false});
+const newInstance = (font: PostFont): Instance => ({path: '', bounds: {}, autoResize: false, font});
 
 let windows: BrowserWindow[] = [];
 const instances = new WeakMap<BrowserWindow, Instance>();
@@ -88,6 +89,7 @@ export default class PostManager {
   #maxPosts = 0;
   #confirmPermanentDelete = true;
   #archiveNoticeShown = false;
+  #newPostFont: PostFont = INITIAL_FONT;
   // 上限を超えたため開いていない付箋ファイル（フルパス）
   #waiting: string[] = [];
   // 付箋フォルダにあるが、付箋として開けないファイル（フルパス）とその理由
@@ -109,19 +111,21 @@ export default class PostManager {
   start(status: AppStatus, firstRun: boolean) {
     const all = new Map<string, Instance>();
     for (const [file, state] of Object.entries(status.posts)) {
-      all.set(file, {...newInstance(), ...state});
+      const font = parseFont(state?.font);
+      all.set(file, {...newInstance(font), ...state, font});
     }
 
     this.folder = status.folder;
     this.#maxPosts = status.maxPosts;
     this.#confirmPermanentDelete = status.confirmPermanentDelete;
     this.#archiveNoticeShown = status.archiveNoticeShown;
+    this.#newPostFont = status.newPostFont;
     this.#all = all;
     ensureFolder(this.folder);
 
     if (firstRun && isEmptyFolder(this.folder)) {
       fs.writeFileSync(path.join(this.folder, GUIDE_FILE), GUIDE_CONTENT);
-      this.#all.set(GUIDE_FILE, {...newInstance(), bounds: {...GUIDE_SIZE}});
+      this.#all.set(GUIDE_FILE, {...newInstance(this.#newPostFont), bounds: {...GUIDE_SIZE}});
     }
 
     const files = openAll(this);
@@ -170,7 +174,7 @@ export default class PostManager {
       const file = path.basename(fullPath);
       const instance = this.#all.get(file);
       if (instance) {
-        posts.set(file, {autoResize: instance.autoResize, bounds: instance.bounds});
+        posts.set(file, {autoResize: instance.autoResize, bounds: instance.bounds, font: instance.font});
       }
     }
 
@@ -179,6 +183,7 @@ export default class PostManager {
       maxPosts: this.#maxPosts,
       confirmPermanentDelete: this.#confirmPermanentDelete,
       archiveNoticeShown: this.#archiveNoticeShown,
+      newPostFont: this.#newPostFont,
       posts: Object.fromEntries(posts)
     };
   }
@@ -204,6 +209,16 @@ export default class PostManager {
 
   set confirmPermanentDelete(confirm: boolean) {
     this.#confirmPermanentDelete = confirm;
+    this.onSettingsChange();
+  }
+
+  // 初めて開く付箋に使うフォント（設定の画面から変えられる）。すでに状態のある付箋のフォントは変わらない
+  get newPostFont(): PostFont {
+    return this.#newPostFont;
+  }
+
+  set newPostFont(font: PostFont) {
+    this.#newPostFont = font;
     this.onSettingsChange();
   }
 
@@ -321,7 +336,8 @@ export default class PostManager {
       width = instance.bounds.width;
       height = instance.bounds.height;
     } else {
-      instance = newInstance();
+      // 一度も動かしていない付箋にも、フォントだけは引き継ぐ
+      instance = newInstance(instance?.font ?? this.#newPostFont);
       this.#all.set(file, instance);
     }
 
@@ -477,7 +493,8 @@ export default class PostManager {
         fileName: isMarkitPost(file) ? null : file,
         markdown: isMarkdown(file),
         text: isText(file),
-        isNew: instance.isNew === true
+        isNew: instance.isNew === true,
+        font: instance.font
       };
     });
     // フォーカスを外すたびに届くので、中身が変わったときだけ書き込む（更新日時を変えないため）
@@ -525,6 +542,18 @@ export default class PostManager {
       headerHover.raise(window);
     });
     ipcMain.on('post:open-link', (_e, url: string) => openExternal(url));
+  }
+
+  // 付箋のフォント
+  font(window: BrowserWindow): PostFont {
+    return resolve(window.webContents).instance.font;
+  }
+
+  // その付箋だけのフォントを変える。付箋ファイルには触れず、状態ファイルに書き込む
+  setFont(window: BrowserWindow, font: PostFont) {
+    resolve(window.webContents).instance.font = font;
+    window.webContents.send('post:font-changed', font);
+    this.onSettingsChange();
   }
 
   // 付箋のウィンドウか

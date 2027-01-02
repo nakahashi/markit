@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useState, type ChangeEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import './settings.scss';
-import type {Settings} from '../shared/types';
+import type {PostFont, Settings} from '../shared/types';
+import {FamilySelect, SizeSelect} from './font-select';
 
 // preload で公開されたAPI（設定の読み書きはメインプロセスが行う）
 const markitSettings = window.markitSettings;
@@ -28,6 +29,11 @@ function SettingsView() {
     markitSettings.setConfirmPermanentDelete(confirm);
   }, []);
 
+  const changeFont = useCallback((newPostFont: PostFont) => {
+    setSettings((current) => current && {...current, newPostFont});
+    markitSettings.setNewPostFont(newPostFont);
+  }, []);
+
   if (!settings) {
     return null;
   }
@@ -48,6 +54,19 @@ function SettingsView() {
             <button type="button" className="button" id="select-folder" onClick={selectFolder}>
               変更...
             </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="group">
+        <div className="row">
+          <div className="row-label">
+            <span>新しい付箋のフォント</span>
+            <span className="description">今ある付箋は変わりません</span>
+          </div>
+          <div className="row-control">
+            <FamilySelect font={settings.newPostFont} onChange={changeFont}/>
+            <SizeSelect font={settings.newPostFont} onChange={changeFont}/>
           </div>
         </div>
       </section>

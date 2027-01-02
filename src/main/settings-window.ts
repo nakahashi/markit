@@ -1,7 +1,8 @@
 import {BrowserWindow, nativeTheme, type IpcMain} from 'electron';
 import path from 'path';
 import {devServerUrl} from './dev-server';
-import type {Settings} from '../shared/types';
+import {parseFont} from '../shared/font';
+import type {PostFont, Settings} from '../shared/types';
 
 // 設定の画面から頼まれる操作。設定そのものはメインプロセス（index.ts / PostManager）が持つ
 export interface SettingsHandlers {
@@ -9,10 +10,11 @@ export interface SettingsHandlers {
   selectFolder: () => Promise<void>;
   openFolder: () => void;
   setConfirmPermanentDelete: (confirm: boolean) => void;
+  setNewPostFont: (font: PostFont) => void;
   cleanUnusedImages: (parent: BrowserWindow | null) => Promise<void>;
 }
 
-const CONTENT_SIZE = {width: 520, height: 264};
+const CONTENT_SIZE = {width: 520, height: 334};
 
 // 設定のウィンドウ。開くのは 1 枚だけで、開いているときにもう一度開こうとしたら前に出す
 export default class SettingsWindow {
@@ -50,6 +52,11 @@ export default class SettingsWindow {
     ipcMain.on('settings:set-confirm-permanent-delete', (e, confirm: unknown) => {
       if (fromSettings(e.sender) && typeof confirm === 'boolean') {
         this.#handlers.setConfirmPermanentDelete(confirm);
+      }
+    });
+    ipcMain.on('settings:set-new-post-font', (e, font: unknown) => {
+      if (fromSettings(e.sender)) {
+        this.#handlers.setNewPostFont(parseFont(font));
       }
     });
   }
