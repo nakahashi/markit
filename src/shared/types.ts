@@ -18,10 +18,28 @@ export interface ImageInput {
   data: Uint8Array | null;
 }
 
+// 選べる付箋の色と、メニューや設定の画面に出す名前。色の値は src/renderer/colors.scss で決める
+export const POST_COLORS = [
+  {value: 'yellow', label: '山吹色'},
+  {value: 'pink', label: '薄ピンク'},
+  {value: 'blue', label: '薄水色'},
+  {value: 'purple', label: '薄紫'},
+  {value: 'green', label: '薄緑'}
+] as const;
+
+export type PostColor = typeof POST_COLORS[number]['value'];
+
+export const DEFAULT_POST_COLOR: PostColor = 'yellow';
+
+export function isPostColor(value: unknown): value is PostColor {
+  return POST_COLORS.some((color) => color.value === value);
+}
+
 // 付箋1枚ぶんの状態（status.json に保存される）
 export interface PostState {
   bounds: Partial<Electron.Rectangle>;
   autoResize: boolean;
+  color: PostColor;
 }
 
 // status.json の中身
@@ -33,6 +51,8 @@ export interface AppStatus {
   confirmPermanentDelete: boolean;
   // 初めてアーカイブしたときのお知らせを出したか
   archiveNoticeShown: boolean;
+  // 新しく作る付箋と、保存した状態がない付箋の色
+  newPostColor: PostColor;
   posts: Record<string, PostState>;
 }
 
@@ -40,6 +60,7 @@ export interface AppStatus {
 export interface PostInit {
   content: string;
   autoResize: boolean;
+  color: PostColor;
   // ヘッダーに表示するファイル名。markit 付箋では表示しないので null
   fileName: string | null;
   // Markdown のファイルか。markit 付箋はファイル名を渡さないので、別に渡す
@@ -54,4 +75,5 @@ export interface PostInit {
 export interface Settings {
   folder: string;
   confirmPermanentDelete: boolean;
+  newPostColor: PostColor;
 }

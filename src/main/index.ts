@@ -10,7 +10,7 @@ import MenuWindow from './menu-window';
 import SettingsWindow from './settings-window';
 import Updater from './updater';
 import {parseTask, taskArgument, TASKS, type Task} from './task';
-import type {AppStatus} from '../shared/types';
+import {DEFAULT_POST_COLOR, isPostColor, POST_COLORS, type AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
 const isDev = Boolean(devServerUrl);
@@ -75,11 +75,18 @@ registerPostImageScheme();
 const postManager = new PostManager();
 postManager.registerIpc(ipcMain);
 const settingsWindow = new SettingsWindow({
-  get: () => ({folder: postManager.folder, confirmPermanentDelete: postManager.confirmPermanentDelete}),
+  get: () => ({
+    folder: postManager.folder,
+    confirmPermanentDelete: postManager.confirmPermanentDelete,
+    newPostColor: postManager.newPostColor
+  }),
   selectFolder,
   openFolder: () => void shell.openPath(postManager.folder),
   setConfirmPermanentDelete: (confirm) => {
     postManager.confirmPermanentDelete = confirm;
+  },
+  setNewPostColor: (color) => {
+    postManager.newPostColor = color;
   },
   cleanUnusedImages: (parent) => postManager.cleanUnusedImages(parent ?? undefined)
 });
@@ -115,7 +122,8 @@ app.on('ready', () => {
     folder: savedFolder ?? defaultFolder(),
     maxPosts: isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS,
     confirmPermanentDelete: saved.confirmPermanentDelete !== false,
-    archiveNoticeShown: saved.archiveNoticeShown === true
+    archiveNoticeShown: saved.archiveNoticeShown === true,
+    newPostColor: isPostColor(saved.newPostColor) ? saved.newPostColor : DEFAULT_POST_COLOR
   };
 
   postManager.onWaitingChange = updateMenu;
@@ -186,7 +194,7 @@ function denyPermissions() {
   session.defaultSession.setPermissionCheckHandler(() => false);
 }
 
-// 設定を変えたときと、終了時に書き込む
+// 設定や付箋の色を変えたときと、終了時に書き込む
 function saveStatus() {
   fs.writeFileSync(STATUS_FILE, JSON.stringify(postManager.status, null, '  '));
 }
@@ -363,8 +371,16 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
     editItems.push({ label: 'コピー', icon: menuIcon('doc.on.doc'), role: 'copy' }, { type: 'separator' });
   }
 
+  const currentColor = postManager.colorOf(window.webContents);
+  const colorItems = POST_COLORS.map(({value, label}): MenuItemConstructorOptions => ({
+    // radio にすると Windows では点になるので、どの OS でもチェックになる checkbox にする
+    label, type: 'checkbox', checked: value === currentColor, click: run((w) => postManager.setColor(w, value))
+  }));
+
   Menu.buildFromTemplate([
     ...editItems,
+    { label: '付箋の色', icon: menuIcon('paintpalette'), submenu: colorItems },
+    { type: 'separator' },
     { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: ARCHIVE_KEY, click: run((w) => postManager.archive(w)) },
     { type: 'separator' },
     { label: '完全に削除...', icon: menuIcon('trash'), accelerator: DELETE_KEY, click: run(deletePermanently) }

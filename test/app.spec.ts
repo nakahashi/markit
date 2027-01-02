@@ -2124,7 +2124,7 @@ test.describe('右クリックメニュー', () => {
   test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
 
   const editLabels = ['カット', 'コピー', 'ペースト'];
-  const postLabels = ['アーカイブ', '完全に削除...'];
+  const postLabels = ['付箋の色', 'アーカイブ', '完全に削除...'];
 
   test('入力欄では編集の項目も出し、「アーカイブ」は右クリックした付箋を対象にすること', async ({app, post: _post, postsDir}) => {
     await expect.poll(() => windowCount(app)).toBe(2);
@@ -2137,7 +2137,7 @@ test.describe('右クリックメニュー', () => {
     expect(await app.evaluate((_electron, labels) => {
       const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
       return labels.map((label) => menu?.items.find((item) => item.label === label)?.accelerator);
-    }, postLabels)).toEqual(['CmdOrCtrl+W', 'Shift+CmdOrCtrl+D']);
+    }, ['アーカイブ', '完全に削除...'])).toEqual(['CmdOrCtrl+W', 'Shift+CmdOrCtrl+D']);
 
     await clickContextMenu(app, 'アーカイブ');
     await expect.poll(() => windowCount(app)).toBe(1);
@@ -2276,6 +2276,161 @@ test.describe('状態の保存', () => {
     const status = JSON.parse(fs.readFileSync(testInfo.outputPath('user-data', 'status.json'), 'utf8'));
     expect(Object.keys(status.posts).toSorted()).toEqual(['post_0.md', 'post_1.txt']);
     expect(status.posts['post_0.md'].bounds.width).not.toBe(260);
+  });
+});
+
+test.describe('付箋の色', () => {
+  const COLORS = ['山吹色', '薄ピンク', '薄水色', '薄紫', '薄緑'];
+  const PINK = 'rgb(253, 228, 233)';
+  const YELLOW = 'rgb(253, 252, 193)';
+  const BLUE = 'rgb(219, 238, 250)';
+  const MARKDOWN = '> 引用\n\n`code`\n\n| a |\n|---|\n| b |';
+  test.use({initialPosts: {'post_0.txt': 'a', 'memo.md': MARKDOWN}});
+
+  // 付箋を右クリックして、「付箋の色」のサブメニューの [項目名, チェック] を返す
+  const openColorMenu = async (app: ElectronApplication, page: Page) => {
+    await app.evaluate(() => Reflect.set(globalThis, 'contextMenu', undefined));
+    await page.locator('.body').click({button: 'right', position: {x: 100, y: 140}});
+    await expect.poll(() => contextMenuLabels(app)).toContain('付箋の色');
+    return app.evaluate(() => {
+      const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu;
+      return menu.items.find((item) => item.label === '付箋の色')?.submenu?.items.map((item) => [item.label, item.checked]);
+    });
+  };
+  const chooseColor = async (app: ElectronApplication, page: Page, label: string) => {
+    await openColorMenu(app, page);
+    await app.evaluate((_electron, name) => {
+      const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu;
+      menu.items.find((item) => item.label === '付箋の色')?.submenu?.items.find((item) => item.label === name)?.click();
+    }, label);
+  };
+  const checkedOnly = (label: string) => COLORS.map((name) => [name, name === label]);
+  const expectColor = (page: Page, color: string) => expect(page.locator('#editor')).toHaveCSS('background-color', color);
+  const writeStatus = (testInfo: TestInfo, status: unknown) => {
+    fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+    fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'), JSON.stringify(status));
+  };
+
+  test('右クリックした付箋だけが変わり、チェックが移り、ファイルと編集中の内容は変わらないこと', async ({app, post: _post, postsDir}, testInfo) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await stubContextMenu(app);
+    const target = await findPost(app, 'a');
+    const other = await findPost(app, MARKDOWN);
+    const file = path.join(postsDir, 'post_0.txt');
+    const {mtimeMs} = fs.statSync(file);
+    expect(await openColorMenu(app, target)).toEqual(checkedOnly('山吹色'));
+
+    await target.locator('#editor').fill('編集中');
+    // フォーカスのある付箋ではなく、右クリックした付箋が対象になること
+    await focusPost(app, other);
+    await chooseColor(app, target, '薄ピンク');
+    await expectColor(target, PINK);
+    await expectColor(other, YELLOW);
+    await expect(target.locator('#editor')).toHaveValue('編集中');
+    expect(fs.readFileSync(file, 'utf8')).toBe('a');
+    expect(fs.statSync(file).mtimeMs).toBe(mtimeMs);
+    // 終了を待たずに、すぐ保存する
+    await expect.poll(() => readStatus(testInfo)?.posts?.['post_0.txt']?.color).toBe('pink');
+    expect(await openColorMenu(app, target)).toEqual(checkedOnly('薄ピンク'));
+    expect(await openColorMenu(app, other)).toEqual(checkedOnly('山吹色'));
+  });
+
+  test('ヘッダーとプレビューの色もそろい、隠れているボタンは色を変えた直後も見えないこと', async ({app, post: _post}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await stubContextMenu(app);
+    const page = await findPost(app, MARKDOWN);
+    const styles = () => page.evaluate(`(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      return [style('.header').backgroundColor, style('.file-label').color, style('.preview').backgroundColor,
+        style('.preview blockquote').borderLeftColor, style('.preview td').borderTopColor, style('.preview code').backgroundColor];
+    })()`);
+    await expect(page.locator('.preview td')).toHaveText('b');
+    expect(await styles()).toEqual(['rgb(248, 247, 182)', 'rgb(160, 158, 104)', 'rgb(253, 252, 193)',
+      'rgb(226, 224, 160)', 'rgb(226, 224, 160)', 'rgb(244, 242, 176)']);
+    await chooseColor(app, page, '薄水色');
+    await expectColor(page, BLUE);
+    expect(await styles()).toEqual(['rgb(203, 228, 245)', 'rgb(95, 139, 165)', 'rgb(219, 238, 250)',
+      'rgb(175, 208, 229)', 'rgb(175, 208, 229)', 'rgb(204, 227, 242)']);
+    // 隠しているボタンは透明なので、背景が変わっても見えない
+    await page.mouse.move(-10, -10);
+    await expect(page.locator('.fa-plus')).toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+    await page.locator('.body').hover();
+    await expect(page.locator('.fa-plus')).toHaveCSS('color', 'rgb(146, 146, 146)');
+  });
+
+  test('設定で選んだ色は状態がない付箋だけに使い、付箋の色と一緒に次回起動時も引き継ぐこと', async ({launch, postsDir}, testInfo) => {
+    const first = await launch();
+    await expect.poll(async () => (await shownContents(first)).length).toBe(2);
+    await stubContextMenu(first);
+    // 一度も動かしていない、位置・サイズの記録がない付箋の色も残ること
+    await chooseColor(first, await findPost(first, 'a'), '薄ピンク');
+    const settings = await openSettings(first);
+    await settings.getByRole('radio', {name: '薄水色'}).check();
+    await expect.poll(() => readStatus(testInfo)?.newPostColor).toBe('blue');
+    await expectColor(await findPost(first, MARKDOWN), YELLOW);
+
+    // アプリで作った Markdown とテキストの付箋と、外から追加したファイル
+    for (const add of [
+      () => clickMenu(first, '新しい付箋'),
+      () => clickMenu(first, '新しいテキストの付箋'),
+      async () => fs.writeFileSync(path.join(postsDir, 'outside.txt'), 'outside')
+    ]) {
+      const opened = first.waitForEvent('window');
+      await add();
+      await expectColor(await opened, BLUE);
+    }
+    await expectColor(await findPost(first, 'a'), PINK);
+    await first.close();
+
+    const second = await launch();
+    await expect.poll(async () => (await shownContents(second)).length).toBe(5);
+    await expectColor(await findPost(second, 'a'), PINK);
+    await expectColor(await findPost(second, MARKDOWN), YELLOW);
+    await expectColor(await findPost(second, 'outside'), BLUE);
+    await expect((await openSettings(second)).getByRole('radio', {name: '薄水色'})).toBeChecked();
+    await second.close();
+  });
+
+  test('アーカイブすると色を捨て、戻すと新しい付箋の色で開くこと', async ({app, post: _post}) => {
+    await expect.poll(() => windowCount(app)).toBe(2);
+    await stubContextMenu(app);
+    const target = await findPost(app, 'a');
+    await chooseColor(app, target, '薄ピンク');
+    await expectColor(target, PINK);
+    await target.locator('.fa-archive').click();
+    await expect.poll(() => windowCount(app)).toBe(1);
+    const restored = app.waitForEvent('window');
+    await clickRestore(app, 'a — ');
+    await expectColor(await restored, YELLOW);
+  });
+
+  test('色の記録がない状態や正しくない値は山吹色にし、状態がない付箋だけ新しい付箋の色にすること', async ({launch, postsDir}, testInfo) => {
+    fs.writeFileSync(path.join(postsDir, 'bad.txt'), 'bad');
+    fs.writeFileSync(path.join(postsDir, 'none.txt'), 'none');
+    const bounds = {x: 120, y: 140, width: 260, height: 300};
+    writeStatus(testInfo, {folder: postsDir, newPostColor: 'blue', posts: {
+      'post_0.txt': {bounds, autoResize: false},
+      'memo.md': {bounds: {}, autoResize: false},
+      'bad.txt': {bounds, autoResize: false, color: 'nosuchcolor'}
+    }});
+    const app = await launch();
+    await expect.poll(async () => (await shownContents(app)).length).toBe(4);
+    for (const [content, color] of [['a', YELLOW], [MARKDOWN, YELLOW], ['bad', YELLOW], ['none', BLUE]]) {
+      await expectColor(await findPost(app, content), color);
+    }
+    await app.close();
+  });
+
+  test('新しい付箋の色が正しくない値なら山吹色にし、表示待ちの付箋の色は残すこと', async ({launch, postsDir}, testInfo) => {
+    writeStatus(testInfo, {folder: postsDir, maxPosts: 1, newPostColor: 1, posts: {'memo.md': {bounds: {}, autoResize: false, color: 'pink'}}});
+    // memo.md を古くして、表示待ちにする
+    fs.utimesSync(path.join(postsDir, 'memo.md'), new Date(2020, 0, 1), new Date(2020, 0, 1));
+    const app = await launch();
+    await expect.poll(() => shownContents(app)).toEqual(['a']);
+    await expectColor(await findPost(app, 'a'), YELLOW);
+    await app.close();
+    expect(readStatus(testInfo)?.newPostColor).toBe('yellow');
+    expect(readStatus(testInfo)?.posts?.['memo.md']?.color).toBe('pink');
   });
 });
 
@@ -2527,6 +2682,7 @@ test.describe('設定', () => {
     await expect(settings.locator('#folder')).toHaveText(postsDir);
     await expect(settings.locator('#archive-description')).toHaveText('アーカイブは、この中の archive フォルダに入ります');
     await expect(settings.locator('#confirm-permanent-delete')).toBeChecked();
+    await expect(settings.getByRole('radio', {name: '山吹色'})).toBeChecked();
     expect(await windowCount(app)).toBe(2);
 
     // もう一度開いても、2 枚目は開かない

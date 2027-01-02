@@ -4,12 +4,17 @@ import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
 import 'highlight.js/styles/github.css';
 import './style.scss';
-import {IMAGE_FILE, MAX_IMAGE_SIZE} from '../shared/types';
+import {DEFAULT_POST_COLOR, IMAGE_FILE, MAX_IMAGE_SIZE} from '../shared/types';
 import {appendBlock, editOnEnter, imageMarkdown, toggleTask} from './markdown-edit';
 import {Preview} from './preview';
 
 // preload で公開されたAPI（ファイル操作やウィンドウ操作はメインプロセスが行う）
 const markit = window.markit;
+
+// 付箋の色を変える。色ごとの配色は colors.scss にある
+function applyColor(color: string) {
+  document.documentElement.dataset.color = color;
+}
 
 interface PostProps {}
 
@@ -137,10 +142,13 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
-    const {content, autoResize, fileName, markdown, text, isNew} = await markit.init();
+    const {content, autoResize, color, fileName, markdown, text, isNew} = await markit.init();
     // タスクバーなどに出るウィンドウの名前
     document.title = fileName ?? 'markit';
     this.setState({ content, autoResize, fileName, markdown, text });
+    // 開発時に画面を読み込み直すと、URL の色は変える前のものなので合わせ直す
+    applyColor(color);
+    markit.onColorChanged(applyColor);
     markit.onContentChanged(this.handleFileUpdate);
     markit.onHeaderHover((headerHovered) => this.setState({ headerHovered }));
     markit.onShowPreview(() => this.leaveEditor());
@@ -479,4 +487,6 @@ function HeaderButton({icon, label, shortcutKey, onClick}: HeaderButtonProps) {
   );
 }
 
+// 最初に描くときから付箋の色にする
+applyColor(new URLSearchParams(location.search).get('color') ?? DEFAULT_POST_COLOR);
 createRoot(document.getElementById('container')!).render(<Post />);

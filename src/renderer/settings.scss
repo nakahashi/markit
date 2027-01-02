@@ -1,3 +1,5 @@
+@use 'colors';
+
 // macOS のシステム設定に寄せた見た目。色はライト・ダークの両方を用意する
 :root {
   color-scheme: light dark;
@@ -164,5 +166,26 @@ body {
   &:focus-visible {
     outline: 3px solid var(--focus-ring);
     outline-offset: 1px;
+  }
+}
+
+// 付箋の色の見本。選んでいる色は、少し離した輪で囲む
+.swatch {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--post-name);
+  border-radius: 50%;
+  background-color: var(--post-editor);
+
+  &:checked {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  &:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }

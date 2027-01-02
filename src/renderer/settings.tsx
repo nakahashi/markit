@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useState, type ChangeEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import './settings.scss';
-import type {Settings} from '../shared/types';
+import {isPostColor, POST_COLORS, type Settings} from '../shared/types';
 
 // preload で公開されたAPI（設定の読み書きはメインプロセスが行う）
 const markitSettings = window.markitSettings;
@@ -28,6 +28,14 @@ function SettingsView() {
     markitSettings.setConfirmPermanentDelete(confirm);
   }, []);
 
+  const changeColor = useCallback((e: ChangeEvent<HTMLInputElement>) => {
+    const color = e.target.value;
+    if (isPostColor(color)) {
+      setSettings((current) => current && {...current, newPostColor: color});
+      markitSettings.setNewPostColor(color);
+    }
+  }, []);
+
   if (!settings) {
     return null;
   }
@@ -48,6 +56,31 @@ function SettingsView() {
             <button type="button" className="button" id="select-folder" onClick={selectFolder}>
               変更...
             </button>
+          </div>
+        </div>
+      </section>
+
+      <section className="group">
+        <div className="row">
+          <div className="row-label">
+            <span id="new-post-color-label">新しい付箋の色</span>
+            <span className="description">すでにある付箋の色は、付箋の右クリックで変えられます</span>
+          </div>
+          <div className="row-control" role="radiogroup" aria-labelledby="new-post-color-label">
+            {POST_COLORS.map(({value, label}) => (
+              <input
+                key={value}
+                type="radio"
+                name="new-post-color"
+                className="swatch"
+                data-color={value}
+                value={value}
+                title={label}
+                aria-label={label}
+                checked={settings.newPostColor === value}
+                onChange={changeColor}
+              />
+            ))}
           </div>
         </div>
       </section>
