@@ -17,6 +17,7 @@ on:
       - playwright.config.ts
       # 依存とビルドの設定
       - package.json
+      - win/**
       - package-lock.json
       - .npmrc
       - mise.toml
@@ -113,3 +114,19 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
+
+      # アプリの更新と同じ処理で、配布版を次の版に入れ替えて起動できるかを見る。
+      # バージョンだけを上げた zip を作り直すので、公開する zip を残した後に行う
+      - name: Update packaged app
+        env:
+          MARKIT_NEXT_VERSION: 999.0.0
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Move-Item lib/markit-win-x64.zip "$env:RUNNER_TEMP/current.zip"
+          npm version $env:MARKIT_NEXT_VERSION --no-git-tag-version
+          npm run dist:win
+          Move-Item lib/markit-win-x64.zip "$env:RUNNER_TEMP/next.zip"
+          $env:MARKIT_CURRENT_ZIP = "$env:RUNNER_TEMP/current.zip"
+          $env:MARKIT_NEXT_ZIP = "$env:RUNNER_TEMP/next.zip"
+          npx playwright test test/update.spec.ts -g '配布版の markit.exe'

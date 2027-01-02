@@ -4,10 +4,12 @@ import fs from 'fs';
 import path from 'path';
 import {promisify} from 'util';
 
-// 新しい版の確認・ダウンロード・入れ替え。アプリを起動せずにテストできるよう、Electron は使わない（updater.ts が使う）
+// 新しい版の確認・ダウンロードと、macOS での入れ替え（Windows での入れ替えは update-win.ts）。
+// アプリを起動せずにテストできるよう、Electron は使わない（updater.ts が使う）
 
 const REPOSITORY = 'nakahashi/markit';
-const DMG_NAME = 'markit-mac-arm64.dmg';
+export const DMG_NAME = 'markit-mac-arm64.dmg';
+export const ZIP_NAME = 'markit-win-x64.zip';
 const APP_NAME = 'markit.app';
 const LATEST_RELEASE_URL = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;
 
@@ -15,8 +17,8 @@ export const RELEASES_URL = `https://github.com/${REPOSITORY}/releases/latest`;
 
 const CHECK_TIMEOUT = 30 * 1000;
 const DOWNLOAD_TIMEOUT = 30 * 60 * 1000;
-// ディスクを使い切らないよう、これより大きい dmg は受け取らない（今の dmg は約 90MB）
-const MAX_DMG_SIZE = 500 * 1024 * 1024;
+// ディスクを使い切らないよう、これより大きいファイルは受け取らない（今の dmg は約 90MB）
+const MAX_ASSET_SIZE = 500 * 1024 * 1024;
 
 const run = promisify(execFile);
 
@@ -26,8 +28,10 @@ export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 export interface Release {
   // 先頭の v を除いた番号
   version: string;
+  // 配布しているファイルの名前（DMG_NAME か ZIP_NAME）
+  asset: string;
   size: number;
-  // dmg の SHA-256（16 進数）
+  // ファイルの SHA-256（16 進数）
   sha256: string;
 }
 
@@ -43,8 +47,8 @@ export function isNewer(version: string, current: string): boolean {
   return false;
 }
 
-// GitHub Releases の最新の版を調べる
-export async function fetchLatestRelease(fetch: Fetch): Promise<Release> {
+// GitHub Releases の最新の版を調べる。assetName はダウンロードするファイルの名前
+export async function fetchLatestRelease(fetch: Fetch, assetName: string): Promise<Release> {
   const response = await fetch(LATEST_RELEASE_URL, {
     headers: {Accept: 'application/vnd.github+json'},
     signal: AbortSignal.timeout(CHECK_TIMEOUT)
@@ -52,25 +56,25 @@ export async function fetchLatestRelease(fetch: Fetch): Promise<Release> {
   if (!response.ok) {
     throw new Error(`最新の版を確認できませんでした（HTTP ${response.status}）。`);
   }
-  return parseRelease(await response.json());
+  return parseRelease(await response.json(), assetName);
 }
 
-export function parseRelease(json: unknown): Release {
+export function parseRelease(json: unknown, assetName: string): Release {
   const {tag_name: tag, assets} = json as {tag_name?: unknown; assets?: {name?: unknown; size?: unknown; digest?: unknown}[]};
   const version = /^v(\d+\.\d+\.\d+)$/.exec(String(tag))?.[1];
-  const asset = Array.isArray(assets) ? assets.find(({name}) => name === DMG_NAME) : undefined;
+  const asset = Array.isArray(assets) ? assets.find(({name}) => name === assetName) : undefined;
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(String(asset?.digest))?.[1];
   const size = asset?.size;
-  if (!version || !sha256 || typeof size !== 'number' || size > MAX_DMG_SIZE) {
+  if (!version || !sha256 || typeof size !== 'number' || size > MAX_ASSET_SIZE) {
     throw new Error('最新の版の情報を読み取れませんでした。');
   }
-  return {version, size, sha256};
+  return {version, asset: assetName, size, sha256};
 }
 
-// dmg を file に保存する。大きさと SHA-256 がリリースの情報と違えば例外になる。
+// 配布しているファイルを file に保存する。大きさと SHA-256 がリリースの情報と違えば例外になる。
 // 接続先は応答に書かれた URL を使わず、決まった場所から組み立てる
-export async function downloadDmg(fetch: Fetch, {version, size, sha256}: Release, file: string): Promise<void> {
-  const response = await fetch(`https://github.com/${REPOSITORY}/releases/download/v${version}/${DMG_NAME}`, {
+export async function downloadAsset(fetch: Fetch, {version, asset, size, sha256}: Release, file: string): Promise<void> {
+  const response = await fetch(`https://github.com/${REPOSITORY}/releases/download/v${version}/${asset}`, {
     signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT)
   });
   if (!response.ok || !response.body) {

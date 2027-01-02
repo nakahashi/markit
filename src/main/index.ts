@@ -163,6 +163,9 @@ app.on('ready', () => {
       description
     })));
   }
+  if (process.platform === 'win32') {
+    void updater.finish();
+  }
   // ピン留めから動いていないときに選んだ操作は、起動してから行う（macOS では引数を見ない）
   if (process.platform !== 'darwin' && startupTask) {
     runTask(startupTask);
@@ -458,7 +461,7 @@ function createMenu() {
       submenu: [
         ...unopenedMenuItems(),
         { label: `${app.name} について`, icon: menuIcon('info.circle'), click: () => void showAbout() },
-        // 入れ替えは macOS の dmg にしか対応していない
+        // Windows ではトレイのメニューに出す
         ...(process.platform === 'darwin' ? [updateMenuItem()] : []),
         { type: 'separator' },
         { label: '設定...', icon: menuIcon('gearshape'), accelerator: 'CmdOrCtrl+,', click: () => settingsWindow.open() },
@@ -539,6 +542,8 @@ function createTrayMenu() {
     { label: '付箋フォルダを開く', icon: menuIcon('folder'), click: () => void shell.openPath(postManager.folder) },
     { label: 'アーカイブを開く', icon: menuIcon('archivebox'), click: () => void postManager.openArchive() },
     { label: `${app.name} について`, icon: menuIcon('info.circle'), click: () => void showAbout() },
+    // 配布しているのは macOS 版と Windows 版だけ
+    ...(process.platform === 'win32' ? [updateMenuItem()] : []),
     { label: '終了', icon: menuIcon('power'), click: () => app.quit() }
   ];
 
