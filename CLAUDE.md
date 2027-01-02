@@ -39,3 +39,4 @@
 - クラスの private なメンバーには `#` を使う（例: `#maxPosts`, `#openWaiting()`）。TypeScript の `private` と `_` は使わない
 - モジュール内だけで使う関数・変数は export しないだけにして、`_` は付けない（例: `postManager`, `resolve`）
 - 日本語でやりとして
+- デスクトップアプリのセッションで PR を作ったら、聞かずに Auto-fix をオンにする
