@@ -10,7 +10,8 @@ export interface FontHandlers {
   set: (post: BrowserWindow, font: PostFont) => void;
 }
 
-const CONTENT_SIZE = {width: 340, height: 124};
+// 高さは中身（font.tsx の 2 行）に、数 px の余裕を足したもの
+const CONTENT_SIZE = {width: 340, height: 130};
 // 付箋とのあいだの隙間
 const GAP = 8;
 
