@@ -336,14 +336,15 @@ static class Program {
 
   test('ファイルが使用中のままなら、元の版を起動して理由を知らせること', async () => {
     const update = await prepare('new.exe', 3000);
-    const another = spawn(path.join(update.folder, 'markit.exe'), ['wait'], {cwd: system, stdio: 'ignore'});
+    // exe が動いているだけではフォルダの名前を変えられるので、本物の markit が app.asar を開いているように、中のファイルを開いておく
+    const opened = fs.openSync(path.join(update.folder, 'locales/ja.pak'), 'r');
     try {
       await update.exit();
       await expect.poll(update.launched, {timeout: 30_000}).toBe(`0.2.1 ${path.join(update.folder, 'markit.exe')}`);
       expect(update.content()).toBe('old.exe');
       expect(await update.finish('0.2.1')).toBeTruthy();
     } finally {
-      await exit(another);
+      fs.closeSync(opened);
     }
   });
 
