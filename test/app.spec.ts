@@ -844,6 +844,33 @@ test.describe('Markdown の入力欄のリスト', () => {
     await expect(editor).toHaveValue('* a\n* b');
   });
 
+  test('入力欄の一番下のリストで Enter を押すと、次の行が見える位置までスクロールすること', async ({post}) => {
+    const editor = await editList(post, '- a');
+    const lines = Array.from({length: 40}, (_, i) => `- 項目 ${i}`).join('\n');
+    await editor.fill(lines);
+    await editor.press(TEXT_END);
+    await editor.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+
+    const bottomGap = () => editor.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+    await editor.press('Enter');
+    await expect(editor).toHaveValue(`${lines}\n- `);
+    // 最後の行が見える位置（一番下）までスクロールしている
+    expect(await bottomGap()).toBeLessThanOrEqual(1);
+
+    // 見えている行で押しても、余計にスクロールしない
+    await editor.press(TEXT_START);
+    await editor.press(LINE_END);
+    const scrollTop = () => editor.evaluate((el) => el.scrollTop);
+    // 先頭の行を見せるスクロールは、入力欄の上の余白の分（数 px）を残して止まるので、0 とは限らない
+    await expect.poll(scrollTop).toBeLessThanOrEqual(20);
+    const before = await scrollTop();
+    await editor.press('Enter');
+    await expect(editor).toHaveValue(`- 項目 0\n- \n${lines.slice('- 項目 0\n'.length)}\n- `);
+    await expect.poll(scrollTop).toBe(before);
+  });
+
   test('Shift+Enter では普通の改行になり、続けた記号は取り消せること', async ({post}) => {
     const editor = await editList(post, '- a');
     await editor.press('Shift+Enter');
