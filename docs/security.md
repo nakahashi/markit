@@ -30,14 +30,14 @@ markit は、付箋フォルダに置かれたテキストファイルを自動�
 
 - `sandbox` と `contextIsolation` は有効、`nodeIntegration` は無効（どれも Electron の既定値）。`webPreferences` で変えない。
 - 画面に公開するのは、[src/preload/](../src/preload/) に書いた用途の決まった関数だけ。`ipcRenderer` そのものや、パスを受け取ってファイルを読み書きする関数は公開しない。
-- 操作の対象になる付箋は、画面から受け取らず、送信元のウィンドウから決める（[post-manager.ts](../src/main/post-manager.ts) の `resolve`）。設定の操作は、設定のウィンドウからだけ受け付ける（[settings-window.ts](../src/main/settings-window.ts)）。
-- カメラ・位置情報・通知・クリップボードの読み取りなど、画面からの権限の要求はすべて断る（[index.ts](../src/main/index.ts) の `denyPermissions`）。
+- 操作の対象になる付箋は、画面から受け取らず、送信元のウィンドウから決める（[post-manager.ts](../src/main/post-manager.ts) の `resolve`）。設定の操作は設定のウィンドウから、付箋ごとフォントの変更はフォントを選ぶウィンドウからだけ受け付ける（[settings-window.ts](../src/main/settings-window.ts)、[font-window.ts](../src/main/font-window.ts)）。
+- カメラ・位置情報・通知・クリップボードの読み取りなど、画面からの権限の要求は断る（[index.ts](../src/main/index.ts) の `limitPermissions`）。許可するのは、フォントの一覧を読む `local-fonts` だけで、設定の画面とフォントを選ぶ画面に限る。付箋の画面には許可しない。
 - ウィンドウが別のページへ移るのを `will-navigate` で、新しいウィンドウを `setWindowOpenHandler` で止める。
 
 ### 付箋の内容を表示する
 
 - Markdown は `react-markdown` で変換し、HTML はタグとして解釈せず文字のまま表示する。`rehype-raw` や `dangerouslySetInnerHTML` は使わない。
-- CSP は `default-src 'none'` にし、画面で使うものだけを許す（[index.html](../src/renderer/index.html)、[settings.html](../src/renderer/settings.html)）。外部のスクリプト・画像・通信のほか、画面から `fetch` などで `file:` のファイルを読むことも止める。
+- CSP は `default-src 'none'` にし、画面で使うものだけを許す（[index.html](../src/renderer/index.html)、[settings.html](../src/renderer/settings.html)、[font.html](../src/renderer/font.html)）。外部のスクリプト・画像・通信のほか、画面から `fetch` などで `file:` のファイルを読むことも止める。
   - `'self'` は `file:` のファイルをすべて含むので、必要なものにだけ付ける。
   - `npm run dev` で足りない分は [electron.vite.config.ts](../electron.vite.config.ts) で足し、HTML の CSP は緩めない。
 - 画像は専用の `post-image:` で読み込み、付箋フォルダの中の画像だけを返す（[post-image.ts](../src/main/post-image.ts)）。フォルダの外のパスは、ファイルに触れる前に外す。

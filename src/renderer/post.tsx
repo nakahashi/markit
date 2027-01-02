@@ -1,10 +1,11 @@
-import React, {type ChangeEvent, type ClipboardEvent, type DragEvent, type FocusEvent, type KeyboardEvent, type MouseEvent} from 'react';
+import React, {type ChangeEvent, type ClipboardEvent, type CSSProperties, type DragEvent, type FocusEvent, type KeyboardEvent, type MouseEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import '../../vendor/bootstrap/css/bootstrap.min.css';
 import '../../vendor/font-awesome/css/font-awesome.min.css';
 import 'highlight.js/styles/github.css';
 import './style.scss';
-import {DEFAULT_POST_COLOR, IMAGE_FILE, MAX_IMAGE_SIZE} from '../shared/types';
+import {INITIAL_FONT} from '../shared/font';
+import {DEFAULT_POST_COLOR, IMAGE_FILE, MAX_IMAGE_SIZE, type PostFont} from '../shared/types';
 import {appendBlock, editOnEnter, imageMarkdown, toggleTask} from './markdown-edit';
 import {Preview} from './preview';
 
@@ -100,6 +101,7 @@ interface PostViewState {
   editing: boolean;
   // ヘッダーにマウスが乗っているか。ヘッダーでは CSS の :hover が効かないので、メインプロセスから知らせてもらう
   headerHovered: boolean;
+  font: PostFont;
 }
 
 // ウィンドウにフォーカスが来てから、この時間内に押したクリックはフォーカスのためのクリックとみなす（ミリ秒）
@@ -114,6 +116,15 @@ const TEXTAREA_STYLE = {
   hidden: { overflow: 'hidden' },
   auto: { overflow: 'auto' },
 } as const;
+
+// 本文（入力欄とプレビュー）に付けるフォントのスタイル。「標準」のときの種類は style.scss で決める
+function fontStyle({family, size}: PostFont): CSSProperties {
+  const style: CSSProperties & {'--post-font-family'?: string} = {fontSize: size};
+  if (family !== null) {
+    style['--post-font-family'] = `"${CSS.escape(family)}"`;
+  }
+  return style;
+}
 
 class Post extends React.Component<PostProps, PostViewState> {
   #height = 0;
@@ -134,6 +145,7 @@ class Post extends React.Component<PostProps, PostViewState> {
     text: false,
     editing: false,
     headerHovered: false,
+    font: INITIAL_FONT,
   };
 
   componentDidMount() {
@@ -142,14 +154,15 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   // 初期内容を読み込んでから表示する（読み込み前に表示するとちらつくため）
   async setup() {
-    const {content, autoResize, color, fileName, markdown, text, isNew} = await markit.init();
+    const {content, autoResize, color, fileName, markdown, text, isNew, font} = await markit.init();
     // タスクバーなどに出るウィンドウの名前
     document.title = fileName ?? 'markit';
-    this.setState({ content, autoResize, fileName, markdown, text });
+    this.setState({ content, autoResize, fileName, markdown, text, font });
     // 開発時に画面を読み込み直すと、URL の色は変える前のものなので合わせ直す
     applyColor(color);
     markit.onColorChanged(applyColor);
     markit.onContentChanged(this.handleFileUpdate);
+    markit.onFontChanged(this.handleFontChange);
     markit.onHeaderHover((headerHovered) => this.setState({ headerHovered }));
     markit.onShowPreview(() => this.leaveEditor());
 
@@ -218,6 +231,16 @@ class Post extends React.Component<PostProps, PostViewState> {
     // 以前はここで空文字を捨てていたため、表示に前の内容が残り、フォーカスを外すとそれで上書きしていた。
     // ファイルを読めなかったときはメインプロセスが送ってこないので、ここで空文字を特別扱いする必要はない
     this.setState({ content });
+  }
+
+  // 内容が収まらなくなったときは、入力したときと同じように高さを広げる
+  handleFontChange = (font: PostFont) => {
+    this.setState({ font }, () => {
+      const textarea = document.getElementById('editor');
+      if (textarea instanceof HTMLTextAreaElement) {
+        this.growToFit(textarea);
+      }
+    });
   }
 
   handleResize = () => {
@@ -307,16 +330,17 @@ class Post extends React.Component<PostProps, PostViewState> {
     markit.save(content);
   }
 
+  // 高さの自動調整がオンなら、内容が収まるようにウィンドウの高さを広げる
+  growToFit(textarea: HTMLTextAreaElement) {
+    const areaContentDiff = textarea.scrollHeight - textarea.offsetHeight;
+    if (this.state.autoResize && areaContentDiff > 0) {
+      markit.growHeight(areaContentDiff);
+    }
+  }
+
   handleChange = (event: ChangeEvent<HTMLTextAreaElement>) => {
     const textarea = event.target;
-
-    if (this.state.autoResize) {
-      const areaContentDiff = textarea.scrollHeight - textarea.offsetHeight;
-      if (areaContentDiff > 0) {
-        markit.growHeight(areaContentDiff);
-      }
-    }
-
+    this.growToFit(textarea);
     this.setState({ content: textarea.value });
     // 保存はフォーカスを外したときだが、外さずに終了しても失わないようメインプロセスに渡しておく
     markit.saveDraft(textarea.value);
@@ -431,7 +455,7 @@ class Post extends React.Component<PostProps, PostViewState> {
 
   render() {
     const textareaStyle = this.state.autoResize ? TEXTAREA_STYLE.hidden : TEXTAREA_STYLE.auto;
-    const {fileName} = this.state;
+    const {fileName, font} = this.state;
 
     return (
       <div className={`post fix-height${this.state.headerHovered ? ' header-hovered' : ''}`}>
@@ -447,7 +471,7 @@ class Post extends React.Component<PostProps, PostViewState> {
           </span>
           <HeaderButton icon="fa-archive" label="アーカイブ" shortcutKey="W" onClick={this.handleArchive}/>
         </div>
-        <div className="body fix-height" onDragStart={this.handleDragStart} onDragEnd={this.handleDragEnd}
+        <div className="body fix-height" style={fontStyle(font)} onDragStart={this.handleDragStart} onDragEnd={this.handleDragEnd}
           onDragOver={this.handleDragOver} onDrop={this.handleDrop}>
           {/* 高さの自動調整は入力欄の大きさで判断するので、プレビュー中も入力欄は隠すだけで残しておく */}
           <textarea id="editor" className={`fix-width fix-height${this.showsPreview ? ' hidden-editor' : ''}`}

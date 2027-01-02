@@ -1,7 +1,8 @@
 import {useCallback, useEffect, useState, type ChangeEvent} from 'react';
 import {createRoot} from 'react-dom/client';
 import './settings.scss';
-import {isPostColor, POST_COLORS, type Settings} from '../shared/types';
+import {isPostColor, POST_COLORS, type PostFont, type Settings} from '../shared/types';
+import {FamilySelect, SizeSelect} from './font-select';
 
 // preload で公開されたAPI（設定の読み書きはメインプロセスが行う）
 const markitSettings = window.markitSettings;
@@ -34,6 +35,11 @@ function SettingsView() {
       setSettings((current) => current && {...current, newPostColor: color});
       markitSettings.setNewPostColor(color);
     }
+  }, []);
+
+  const changeFont = useCallback((newPostFont: PostFont) => {
+    setSettings((current) => current && {...current, newPostFont});
+    markitSettings.setNewPostFont(newPostFont);
   }, []);
 
   if (!settings) {
@@ -81,6 +87,19 @@ function SettingsView() {
                 onChange={changeColor}
               />
             ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="group">
+        <div className="row">
+          <div className="row-label">
+            <span>新しい付箋のフォント</span>
+            <span className="description">今ある付箋は変わりません</span>
+          </div>
+          <div className="row-control">
+            <FamilySelect font={settings.newPostFont} onChange={changeFont}/>
+            <SizeSelect font={settings.newPostFont} onChange={changeFont}/>
           </div>
         </div>
       </section>

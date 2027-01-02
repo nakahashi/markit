@@ -7,9 +7,11 @@ import {devServerUrl} from './dev-server';
 import PostManager, {type NewPostExtension} from './post-manager';
 import {handlePostImage, registerPostImageScheme} from './post-image';
 import MenuWindow from './menu-window';
+import FontWindow from './font-window';
 import SettingsWindow from './settings-window';
 import Updater from './updater';
 import {parseTask, taskArgument, TASKS, type Task} from './task';
+import {parseFont} from '../shared/font';
 import {DEFAULT_POST_COLOR, isPostColor, POST_COLORS, type AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
@@ -78,7 +80,8 @@ const settingsWindow = new SettingsWindow({
   get: () => ({
     folder: postManager.folder,
     confirmPermanentDelete: postManager.confirmPermanentDelete,
-    newPostColor: postManager.newPostColor
+    newPostColor: postManager.newPostColor,
+    newPostFont: postManager.newPostFont
   }),
   selectFolder,
   openFolder: () => void shell.openPath(postManager.folder),
@@ -88,9 +91,18 @@ const settingsWindow = new SettingsWindow({
   setNewPostColor: (color) => {
     postManager.newPostColor = color;
   },
+  setNewPostFont: (font) => {
+    postManager.newPostFont = font;
+  },
   cleanUnusedImages: (parent) => postManager.cleanUnusedImages(parent ?? undefined)
 });
 settingsWindow.registerIpc(ipcMain);
+// 右クリックメニューの「フォント...」で、その付箋のフォントを選ぶウィンドウ
+const fontWindow = new FontWindow({
+  get: (window) => postManager.font(window),
+  set: (window, font) => postManager.setFont(window, font)
+});
+fontWindow.registerIpc(ipcMain);
 // Windows で付箋が 1 枚もないときも、タスクバーに残ってメニューを選べるようにするウィンドウ
 const menuWindow = new MenuWindow({
   newPost: () => addPost('md'),
@@ -123,7 +135,8 @@ app.on('ready', () => {
     maxPosts: isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS,
     confirmPermanentDelete: saved.confirmPermanentDelete !== false,
     archiveNoticeShown: saved.archiveNoticeShown === true,
-    newPostColor: isPostColor(saved.newPostColor) ? saved.newPostColor : DEFAULT_POST_COLOR
+    newPostColor: isPostColor(saved.newPostColor) ? saved.newPostColor : DEFAULT_POST_COLOR,
+    newPostFont: parseFont(saved.newPostFont)
   };
 
   postManager.onWaitingChange = updateMenu;
@@ -133,7 +146,7 @@ app.on('ready', () => {
   postManager.onContextMenu = showPostMenu;
   updater.onStateChange = updateMenu;
   handlePostImage(() => postManager.folder);
-  denyPermissions();
+  limitPermissions();
   postManager.start(status, firstRun);
   if (process.platform === 'win32') {
     // 付箋が 0 枚で起動したときは、起動したことが分かるよう表示する
@@ -187,11 +200,17 @@ app.on('before-quit', () => {
 
 app.on('window-all-closed', () => {});
 
-// カメラ・位置情報・通知・クリップボードの読み取りなど、画面からの権限の要求をすべて断る。
-// markit では使わず、何もしないと Electron がすべて許可するため。メニューやキー操作のコピーとペーストには影響しない
-function denyPermissions() {
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+// カメラ・位置情報・通知・クリップボードの読み取りなど、画面からの権限の要求を断る。
+// markit では使わず、何もしないと Electron がすべて許可するため。メニューやキー操作のコピーとペーストには影響しない。
+// フォントの一覧だけは、フォントを選べる画面（設定と、付箋のフォントを選ぶ画面）に許可する
+function limitPermissions() {
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => callback(isAllowed(webContents, permission)));
+  session.defaultSession.setPermissionCheckHandler(isAllowed);
+}
+
+function isAllowed(webContents: WebContents | null, permission: string): boolean {
+  const window = webContents && BrowserWindow.fromWebContents(webContents);
+  return permission === 'local-fonts' && window !== null && (settingsWindow.is(window) || fontWindow.is(window));
 }
 
 // 設定や付箋の色を変えたときと、終了時に書き込む
@@ -380,6 +399,7 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
   Menu.buildFromTemplate([
     ...editItems,
     { label: '付箋の色', icon: menuIcon('paintpalette'), submenu: colorItems },
+    { label: 'フォント...', icon: menuIcon('textformat'), click: run(() => fontWindow.open(window)) },
     { type: 'separator' },
     { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: ARCHIVE_KEY, click: run((w) => postManager.archive(w)) },
     { type: 'separator' },
@@ -460,11 +480,15 @@ async function deletePermanently(webContents: WebContents) {
   settingsWindow.notifyChanged();
 }
 
-// Cmd+W（Windows では Ctrl+W）。付箋ならアーカイブし、設定のウィンドウなら閉じる
+// Cmd+W（Windows では Ctrl+W）。付箋ならアーカイブし、設定やフォントを選ぶウィンドウなら閉じる
 function closeOrArchive() {
   const window = BrowserWindow.getFocusedWindow();
   if (window && settingsWindow.is(window)) {
     settingsWindow.close();
+    return;
+  }
+  if (window && fontWindow.is(window)) {
+    fontWindow.close();
     return;
   }
   withFocusedPost((w) => postManager.archive(w));

@@ -1,5 +1,5 @@
 import {contextBridge, ipcRenderer, webUtils} from 'electron';
-import type {ImageInput, PostColor, PostInit} from '../shared/types';
+import type {ImageInput, PostColor, PostFont, PostInit} from '../shared/types';
 
 // レンダラー（付箋の画面）に公開するAPI。
 // どの付箋かはメインプロセス側で送信元ウィンドウから判断する。
@@ -30,6 +30,10 @@ const api = {
   // ヘッダーにマウスが乗ったか、外れたか（ドラッグ領域なので、画面では分からない）
   onHeaderHover: (callback: (hovered: boolean) => void) => {
     ipcRenderer.on('post:header-hover', (_e, hovered: boolean) => callback(hovered));
+  },
+  // フォントを選ぶ画面で、この付箋のフォントが変わった
+  onFontChanged: (callback: (font: PostFont) => void) => {
+    ipcRenderer.on('post:font-changed', (_e, font: PostFont) => callback(font));
   },
   // 右クリックメニューの「プレビューモード」が選ばれた
   onShowPreview: (callback: () => void) => {

@@ -12,7 +12,7 @@ const devCsp = {
 };
 
 // src/main, src/preload, src/renderer をそれぞれ out/ 配下へビルドする。
-// preload と renderer は、付箋の画面（index）と設定の画面（settings）の 2 つずつ
+// preload と renderer は、付箋（index）・設定（settings）・フォントを選ぶ画面（font）・メニュー（menu）の 4 つずつ
 export default defineConfig({
   main: {},
   preload: {
@@ -21,6 +21,7 @@ export default defineConfig({
         input: {
           index: path.resolve(__dirname, 'src/preload/index.ts'),
           settings: path.resolve(__dirname, 'src/preload/settings.ts'),
+          font: path.resolve(__dirname, 'src/preload/font.ts'),
           menu: path.resolve(__dirname, 'src/preload/menu.ts')
         }
       }
@@ -39,6 +40,7 @@ export default defineConfig({
         input: {
           index: path.resolve(__dirname, 'src/renderer/index.html'),
           settings: path.resolve(__dirname, 'src/renderer/settings.html'),
+          font: path.resolve(__dirname, 'src/renderer/font.html'),
           menu: path.resolve(__dirname, 'src/renderer/menu.html')
         }
       }

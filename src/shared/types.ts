@@ -35,11 +35,19 @@ export function isPostColor(value: unknown): value is PostColor {
   return POST_COLORS.some((color) => color.value === value);
 }
 
+// 付箋の本文のフォント。family が null のときは「標準」（初期フォントの種類）
+export interface PostFont {
+  family: string | null;
+  // 文字の大きさ（px）
+  size: number;
+}
+
 // 付箋1枚ぶんの状態（status.json に保存される）
 export interface PostState {
   bounds: Partial<Electron.Rectangle>;
   autoResize: boolean;
   color: PostColor;
+  font: PostFont;
 }
 
 // status.json の中身
@@ -53,6 +61,8 @@ export interface AppStatus {
   archiveNoticeShown: boolean;
   // 新しく作る付箋と、保存した状態がない付箋の色
   newPostColor: PostColor;
+  // 初めて開く付箋に使うフォント（新規作成時フォント）
+  newPostFont: PostFont;
   posts: Record<string, PostState>;
 }
 
@@ -69,6 +79,7 @@ export interface PostInit {
   text: boolean;
   // アプリで新しく作った付箋か。開いたらすぐに入力できるよう、入力欄にフォーカスを当てる
   isNew: boolean;
+  font: PostFont;
 }
 
 // 設定の画面で表示・変更する設定
@@ -76,4 +87,5 @@ export interface Settings {
   folder: string;
   confirmPermanentDelete: boolean;
   newPostColor: PostColor;
+  newPostFont: PostFont;
 }
