@@ -12,7 +12,7 @@ import SettingsWindow from './settings-window';
 import Updater from './updater';
 import {parseTask, taskArgument, TASKS, type Task} from './task';
 import {parseFont} from '../shared/font';
-import type {AppStatus} from '../shared/types';
+import {DEFAULT_POST_COLOR, isPostColor, POST_COLORS, type AppStatus} from '../shared/types';
 
 // npm run dev（electron-vite dev）のときは本物の posts / status.json に触れないよう dev-data/ 以下を使う
 const isDev = Boolean(devServerUrl);
@@ -77,11 +77,19 @@ registerPostImageScheme();
 const postManager = new PostManager();
 postManager.registerIpc(ipcMain);
 const settingsWindow = new SettingsWindow({
-  get: () => ({folder: postManager.folder, confirmPermanentDelete: postManager.confirmPermanentDelete, newPostFont: postManager.newPostFont}),
+  get: () => ({
+    folder: postManager.folder,
+    confirmPermanentDelete: postManager.confirmPermanentDelete,
+    newPostColor: postManager.newPostColor,
+    newPostFont: postManager.newPostFont
+  }),
   selectFolder,
   openFolder: () => void shell.openPath(postManager.folder),
   setConfirmPermanentDelete: (confirm) => {
     postManager.confirmPermanentDelete = confirm;
+  },
+  setNewPostColor: (color) => {
+    postManager.newPostColor = color;
   },
   setNewPostFont: (font) => {
     postManager.newPostFont = font;
@@ -127,6 +135,7 @@ app.on('ready', () => {
     maxPosts: isPositiveInteger(saved.maxPosts) ? saved.maxPosts : DEFAULT_MAX_POSTS,
     confirmPermanentDelete: saved.confirmPermanentDelete !== false,
     archiveNoticeShown: saved.archiveNoticeShown === true,
+    newPostColor: isPostColor(saved.newPostColor) ? saved.newPostColor : DEFAULT_POST_COLOR,
     newPostFont: parseFont(saved.newPostFont)
   };
 
@@ -204,7 +213,7 @@ function isAllowed(webContents: WebContents | null, permission: string): boolean
   return permission === 'local-fonts' && window !== null && (settingsWindow.is(window) || fontWindow.is(window));
 }
 
-// 設定を変えたときと、終了時に書き込む
+// 設定や付箋の色を変えたときと、終了時に書き込む
 function saveStatus() {
   fs.writeFileSync(STATUS_FILE, JSON.stringify(postManager.status, null, '  '));
 }
@@ -381,8 +390,15 @@ function showPostMenu(window: BrowserWindow, {isEditable, editFlags, selectionTe
     editItems.push({ label: 'コピー', icon: menuIcon('doc.on.doc'), role: 'copy' }, { type: 'separator' });
   }
 
+  const currentColor = postManager.colorOf(window.webContents);
+  const colorItems = POST_COLORS.map(({value, label}): MenuItemConstructorOptions => ({
+    // radio にすると Windows では点になるので、どの OS でもチェックになる checkbox にする
+    label, type: 'checkbox', checked: value === currentColor, click: run((w) => postManager.setColor(w, value))
+  }));
+
   Menu.buildFromTemplate([
     ...editItems,
+    { label: '付箋の色', icon: menuIcon('paintpalette'), submenu: colorItems },
     { label: 'フォント...', icon: menuIcon('textformat'), click: run(() => fontWindow.open(window)) },
     { type: 'separator' },
     { label: 'アーカイブ', icon: menuIcon('archivebox'), accelerator: ARCHIVE_KEY, click: run((w) => postManager.archive(w)) },

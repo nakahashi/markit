@@ -1,5 +1,5 @@
 import {contextBridge, ipcRenderer, webUtils} from 'electron';
-import type {ImageInput, PostFont, PostInit} from '../shared/types';
+import type {ImageInput, PostColor, PostFont, PostInit} from '../shared/types';
 
 // レンダラー（付箋の画面）に公開するAPI。
 // どの付箋かはメインプロセス側で送信元ウィンドウから判断する。
@@ -22,6 +22,10 @@ const api = {
   isDiskFile: (file: File): boolean => webUtils.getPathForFile(file) !== '',
   onContentChanged: (callback: (content: string) => void) => {
     ipcRenderer.on('post:content-changed', (_e, content: string) => callback(content));
+  },
+  // 右クリックメニューで付箋の色が選ばれた
+  onColorChanged: (callback: (color: PostColor) => void) => {
+    ipcRenderer.on('post:color-changed', (_e, color: PostColor) => callback(color));
   },
   // ヘッダーにマウスが乗ったか、外れたか（ドラッグ領域なので、画面では分からない）
   onHeaderHover: (callback: (hovered: boolean) => void) => {

@@ -4,7 +4,7 @@ import {isUtf8} from 'buffer';
 import path from 'path';
 import fs from 'fs';
 import {INITIAL_FONT, parseFont} from '../shared/font';
-import type {AppStatus, ImageInput, PostFont, PostInit, PostState} from '../shared/types';
+import {DEFAULT_POST_COLOR, isPostColor, type AppStatus, type ImageInput, type PostColor, type PostFont, type PostInit, type PostState} from '../shared/types';
 import {devServerUrl} from './dev-server';
 import {formatDate} from './format-date';
 import {GUIDE_CONTENT, GUIDE_FILE, GUIDE_SIZE} from './guide';
@@ -65,7 +65,7 @@ const MAX_UNOPENABLE_LINES = 10;
 // 新しく作る付箋の拡張子（Markdown かプレーンテキストか）
 export type NewPostExtension = 'md' | 'txt';
 
-const newInstance = (font: PostFont): Instance => ({path: '', bounds: {}, autoResize: false, font});
+const newInstance = (color: PostColor, font: PostFont): Instance => ({path: '', bounds: {}, autoResize: false, color, font});
 
 let windows: BrowserWindow[] = [];
 const instances = new WeakMap<BrowserWindow, Instance>();
@@ -80,7 +80,7 @@ export default class PostManager {
   onUnopenableChange: () => void = () => {};
   // アーカイブフォルダの中身を変えたときに呼ばれる
   onArchiveChange: () => void = () => {};
-  // 次回起動時に引き継ぐ設定（付箋フォルダなど）を変えたときに呼ばれる
+  // 次回起動時に引き継ぐ設定（付箋フォルダなど）や、付箋の色を変えたときに呼ばれる
   onSettingsChange: () => void = () => {};
   // 付箋の本文を右クリックしたときに呼ばれる
   onContextMenu: (window: BrowserWindow, params: ContextMenuParams) => void = () => {};
@@ -89,6 +89,7 @@ export default class PostManager {
   #maxPosts = 0;
   #confirmPermanentDelete = true;
   #archiveNoticeShown = false;
+  #newPostColor: PostColor = DEFAULT_POST_COLOR;
   #newPostFont: PostFont = INITIAL_FONT;
   // 上限を超えたため開いていない付箋ファイル（フルパス）
   #waiting: string[] = [];
@@ -111,21 +112,24 @@ export default class PostManager {
   start(status: AppStatus, firstRun: boolean) {
     const all = new Map<string, Instance>();
     for (const [file, state] of Object.entries(status.posts)) {
+      // 色の記録がない以前の版の状態と、正しくない値は、既定の色にする
+      const color = isPostColor(state?.color) ? state.color : DEFAULT_POST_COLOR;
       const font = parseFont(state?.font);
-      all.set(file, {...newInstance(font), ...state, font});
+      all.set(file, {...newInstance(color, font), ...state, color, font});
     }
 
     this.folder = status.folder;
     this.#maxPosts = status.maxPosts;
     this.#confirmPermanentDelete = status.confirmPermanentDelete;
     this.#archiveNoticeShown = status.archiveNoticeShown;
+    this.#newPostColor = status.newPostColor;
     this.#newPostFont = status.newPostFont;
     this.#all = all;
     ensureFolder(this.folder);
 
     if (firstRun && isEmptyFolder(this.folder)) {
       fs.writeFileSync(path.join(this.folder, GUIDE_FILE), GUIDE_CONTENT);
-      this.#all.set(GUIDE_FILE, {...newInstance(this.#newPostFont), bounds: {...GUIDE_SIZE}});
+      this.#all.set(GUIDE_FILE, {...newInstance(this.#newPostColor, this.#newPostFont), bounds: {...GUIDE_SIZE}});
     }
 
     const files = openAll(this);
@@ -174,7 +178,7 @@ export default class PostManager {
       const file = path.basename(fullPath);
       const instance = this.#all.get(file);
       if (instance) {
-        posts.set(file, {autoResize: instance.autoResize, bounds: instance.bounds, font: instance.font});
+        posts.set(file, {autoResize: instance.autoResize, bounds: instance.bounds, color: instance.color, font: instance.font});
       }
     }
 
@@ -183,6 +187,7 @@ export default class PostManager {
       maxPosts: this.#maxPosts,
       confirmPermanentDelete: this.#confirmPermanentDelete,
       archiveNoticeShown: this.#archiveNoticeShown,
+      newPostColor: this.#newPostColor,
       newPostFont: this.#newPostFont,
       posts: Object.fromEntries(posts)
     };
@@ -209,6 +214,16 @@ export default class PostManager {
 
   set confirmPermanentDelete(confirm: boolean) {
     this.#confirmPermanentDelete = confirm;
+    this.onSettingsChange();
+  }
+
+  // 新しく作る付箋と、保存した状態がない付箋の色（設定の画面から変えられる）
+  get newPostColor(): PostColor {
+    return this.#newPostColor;
+  }
+
+  set newPostColor(color: PostColor) {
+    this.#newPostColor = color;
     this.onSettingsChange();
   }
 
@@ -336,8 +351,8 @@ export default class PostManager {
       width = instance.bounds.width;
       height = instance.bounds.height;
     } else {
-      // 一度も動かしていない付箋にも、フォントだけは引き継ぐ
-      instance = newInstance(instance?.font ?? this.#newPostFont);
+      // 一度も動かしていない付箋の状態には位置・サイズがないので、色とフォントだけを引き継ぐ
+      instance = newInstance(instance?.color ?? this.#newPostColor, instance?.font ?? this.#newPostFont);
       this.#all.set(file, instance);
     }
 
@@ -371,11 +386,13 @@ export default class PostManager {
     instance.isNew = isNew;
     instances.set(window, instance);
 
-    // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む
+    // dev では Vite の開発サーバー、ビルド後は out/renderer の HTML を読み込む。
+    // 一瞬でも別の色で表示しないよう、画面が最初に描くときに使う色を URL で渡す
+    const {color} = instance;
     if (devServerUrl) {
-      void window.loadURL(devServerUrl);
+      void window.loadURL(`${devServerUrl}?color=${color}`);
     } else {
-      void window.loadFile(path.join(__dirname, '../renderer/index.html'));
+      void window.loadFile(path.join(__dirname, '../renderer/index.html'), {query: {color}});
     }
 
     const updateBounds = () => {
@@ -490,6 +507,7 @@ export default class PostManager {
         // 読めなかったときは空の付箋として表示する
         content: (reason ? null : readPost(instance.path)) ?? '',
         autoResize: instance.autoResize,
+        color: instance.color,
         fileName: isMarkitPost(file) ? null : file,
         markdown: isMarkdown(file),
         text: isText(file),
@@ -565,6 +583,18 @@ export default class PostManager {
   canPreview(webContents: WebContents): boolean {
     const {instance} = resolve(webContents);
     return isMarkdown(path.basename(instance.path)) && Boolean(instance.draft ?? readPost(instance.path));
+  }
+
+  // 付箋の色
+  colorOf(webContents: WebContents): PostColor {
+    return resolve(webContents).instance.color;
+  }
+
+  // 付箋の色を変えて、すぐに保存する。付箋ファイルには触れない
+  setColor(webContents: WebContents, color: PostColor) {
+    resolve(webContents).instance.color = color;
+    webContents.send('post:color-changed', color);
+    this.onSettingsChange();
   }
 
   // 付箋をプレビューにする。保存は、画面が入力欄からフォーカスを外すときにする

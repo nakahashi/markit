@@ -1,3 +1,5 @@
+@use 'colors';
+
 html, body {
   height:100%;
   margin:0;
@@ -13,18 +15,11 @@ html, body {
   width: 100%;
 }
 
-$color-button-font: #A5A5A5;
 $color-hover-button-font: #000;
 $color-editor-font: #000;
-$color-file-name: #A09E68;
 
 // 本文のフォントの「標準」（初期フォントの種類）
 $editor-font: "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
-
-// おおおお。色考えるの面倒くさいぜ。。
-// でもさすがにMSそのままだとまずい？
-$color-yellow-header: #F8F7B6;
-$color-yellow-editor: #FDFCC1;
 
 // マウスが外れてから、ヘッダーのボタンを消すまでの時間。本文からヘッダーへ動かしたとき、
 // ヘッダーに乗ったという知らせがメインプロセスから届くまでのあいだに、ボタンがちらつかないようにする
@@ -36,22 +31,13 @@ $hide-delay: 0.2s;
   overflow: hidden;
   // ヘッダーはドラッグ領域で :hover が効かないので、メインプロセスが調べて .header-hovered を付ける
   &:hover .header, &.header-hovered .header {
-    color: $color-button-font;
+    color: var(--post-button);
     transition: none;
   }
 }
 
-.theme-yellow-header {
-  background-color: $color-yellow-header;
-  color: $color-yellow-header;
-}
-
-.theme-yellow-editor {
-  background-color: $color-yellow-editor;
-}
-
 .header {
-  background-color: $color-yellow-header;
+  background-color: var(--post-header);
   -webkit-app-region: drag;
   // src/shared/types.ts の HEADER_HEIGHT と揃える
   height: 30px;
@@ -65,7 +51,8 @@ $hide-delay: 0.2s;
   top: 0;
   // ボタンの案内を本文の上に重ねる
   z-index: 1;
-  color: $color-yellow-header;
+  // ボタンを隠す。背景と同じ色で隠すと、付箋の色を変えたとき、下の transition で遅れるあいだボタンが見えてしまう
+  color: transparent;
   transition: color 0s $hide-delay;
 }
 
@@ -119,7 +106,7 @@ $hide-delay: 0.2s;
   display: flex;
   justify-content: center;
   align-items: center;
-  color: $color-file-name;
+  color: var(--post-name);
 }
 
 .markdown-icon, .text-icon {
@@ -153,11 +140,8 @@ $hide-delay: 0.2s;
   position: relative;
 }
 
-$color-preview-line: #E2E0A0;
-$color-preview-code: #F4F2B0;
-
 #editor {
-  background-color: $color-yellow-editor;
+  background-color: var(--post-editor);
   resize: none;
   border: none;
   padding: 8px;
@@ -175,7 +159,7 @@ $color-preview-code: #F4F2B0;
   inset: 0;
   overflow: auto;
   padding: 8px;
-  background-color: $color-yellow-editor;
+  background-color: var(--post-editor);
   color: $color-editor-font;
   overflow-wrap: break-word;
   cursor: text;
@@ -221,14 +205,14 @@ $color-preview-code: #F4F2B0;
     padding: 0 0 0 8px;
     font-size: inherit;
     color: #666;
-    border-left: 3px solid $color-preview-line;
+    border-left: 3px solid var(--post-line);
   }
 
   code {
     padding: 0 2px;
     font-size: 0.9em;
     color: inherit;
-    background-color: $color-preview-code;
+    background-color: var(--post-code);
     border-radius: 2px;
   }
   // コードブロックと表は折り返さず、はみ出す分は横にスクロールする
@@ -240,7 +224,7 @@ $color-preview-code: #F4F2B0;
     white-space: pre;
     word-break: normal;
     overflow-wrap: normal;
-    background-color: $color-preview-code;
+    background-color: var(--post-code);
     border: none;
     border-radius: 2px;
     code {
@@ -263,12 +247,12 @@ $color-preview-code: #F4F2B0;
   }
   th, td {
     padding: 2px 6px;
-    border: 1px solid $color-preview-line;
+    border: 1px solid var(--post-line);
   }
 
   hr {
     margin: 0.5em 0;
-    border-top: 1px solid $color-preview-line;
+    border-top: 1px solid var(--post-line);
   }
 
   img {

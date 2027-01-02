@@ -1,0 +1,19 @@
+// 付箋の色。data-color（src/shared/types.ts の POST_COLORS の値）を付けた要素の中で使える。
+// 付箋の画面では html に、設定の画面では色見本に付ける
+
+// $name はファイル名とマーク、$line はプレビューの罫線と引用の線、$code はコードの背景、
+// $button はマウスを乗せたときに見えるヘッダーのボタン
+@mixin post-color($header, $editor, $name, $line, $code, $button) {
+  --post-header: #{$header};
+  --post-editor: #{$editor};
+  --post-name: #{$name};
+  --post-line: #{$line};
+  --post-code: #{$code};
+  --post-button: #{$button};
+}
+
+[data-color="yellow"] { @include post-color(#F8F7B6, #FDFCC1, #A09E68, #E2E0A0, #F4F2B0, #A5A5A5); }
+[data-color="pink"] { @include post-color(#FAD7DE, #FDE4E9, #A8707E, #EBBFC9, #F7D5DC, #929292); }
+[data-color="blue"] { @include post-color(#CBE4F5, #DBEEFA, #5F8BA5, #AFD0E5, #CCE3F2, #929292); }
+[data-color="purple"] { @include post-color(#E0D6F2, #EBE4F8, #8573A8, #CBBDE5, #DFD5F0, #929292); }
+[data-color="green"] { @include post-color(#CFEBCB, #DFF4DB, #648F5E, #B4D8AF, #CFEACA, #929292); }
