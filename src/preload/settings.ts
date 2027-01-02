@@ -1,5 +1,5 @@
 import {contextBridge, ipcRenderer} from 'electron';
-import type {Settings} from '../shared/types';
+import type {PostFont, Settings} from '../shared/types';
 
 // 設定の画面に公開するAPI。設定の読み書きはメインプロセスが行う
 const api = {
@@ -9,6 +9,7 @@ const api = {
   openFolder: () => ipcRenderer.send('settings:open-folder'),
   cleanUnusedImages: () => ipcRenderer.send('settings:clean-unused-images'),
   setConfirmPermanentDelete: (confirm: boolean) => ipcRenderer.send('settings:set-confirm-permanent-delete', confirm),
+  setNewPostFont: (font: PostFont) => ipcRenderer.send('settings:set-new-post-font', font),
   // 設定の画面の外（削除の確認ダイアログなど）で設定が変わったときにも届く
   onChanged: (callback: (settings: Settings) => void) => {
     ipcRenderer.on('settings:changed', (_e, settings: Settings) => callback(settings));

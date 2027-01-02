@@ -18,6 +18,9 @@ $color-hover-button-font: #000;
 $color-editor-font: #000;
 $color-file-name: #A09E68;
 
+// 本文のフォントの「標準」（初期フォントの種類）
+$editor-font: "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+
 // おおおお。色考えるの面倒くさいぜ。。
 // でもさすがにMSそのままだとまずい？
 $color-yellow-header: #F8F7B6;
@@ -143,11 +146,13 @@ $hide-delay: 0.2s;
 
 .body {
   height: 100%;
+  // 付箋ごとのフォント。種類は post.tsx が --post-font-family に入れる（なければ標準）。
+  // 大きさも post.tsx がここに付け、入力欄とプレビューが引き継ぐ。パソコンにないフォントのときも標準で表示する
+  font-family: var(--post-font-family, "Hiragino Kaku Gothic ProN"), $editor-font;
   // プレビューを入力欄と同じ場所に重ねる
   position: relative;
 }
 
-$editor-font: "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
 $color-preview-line: #E2E0A0;
 $color-preview-code: #F4F2B0;
 
@@ -157,7 +162,6 @@ $color-preview-code: #F4F2B0;
   border: none;
   padding: 8px;
   color: $color-editor-font;
-  font-family: $editor-font;
 }
 
 // プレビュー中の入力欄。高さの自動調整で大きさを測るので、display: none にはしない
@@ -173,7 +177,6 @@ $color-preview-code: #F4F2B0;
   padding: 8px;
   background-color: $color-yellow-editor;
   color: $color-editor-font;
-  font-family: $editor-font;
   overflow-wrap: break-word;
   cursor: text;
 

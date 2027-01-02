@@ -1027,6 +1027,14 @@ test('カメラや通知などの権限を、画面に許可しないこと', as
   const settings = await opened;
   await settings.waitForLoadState();
   expect(await states(settings)).toEqual(denied);
+
+  // フォントの一覧は、フォントを選べる画面だけに許可する
+  const fontState = (page: Page) => page.evaluate(`navigator.permissions.query({name: 'local-fonts'}).then(({state}) => state)`);
+  expect(await fontState(post)).toBe('denied');
+  expect(await fontState(settings)).toBe('granted');
+  const fontPage = await openFont(app, post);
+  expect(await fontState(fontPage)).toBe('granted');
+  expect(await states(fontPage)).toEqual(denied);
 });
 
 test('CSP で、画面からファイルの読み込み・フォームの送信・基準の URL の変更をさせないこと', async ({app, post}) => {
@@ -2124,7 +2132,7 @@ test.describe('右クリックメニュー', () => {
   test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': '# memo'}});
 
   const editLabels = ['カット', 'コピー', 'ペースト'];
-  const postLabels = ['アーカイブ', '完全に削除...'];
+  const postLabels = ['フォント...', 'アーカイブ', '完全に削除...'];
 
   test('入力欄では編集の項目も出し、「アーカイブ」は右クリックした付箋を対象にすること', async ({app, post: _post, postsDir}) => {
     await expect.poll(() => windowCount(app)).toBe(2);
@@ -2136,8 +2144,8 @@ test.describe('右クリックメニュー', () => {
     await expect.poll(() => contextMenuLabels(app)).toEqual([...editLabels, ...postLabels]);
     expect(await app.evaluate((_electron, labels) => {
       const menu = Reflect.get(globalThis, 'contextMenu') as Electron.Menu | undefined;
-      return labels.map((label) => menu?.items.find((item) => item.label === label)?.accelerator);
-    }, postLabels)).toEqual(['CmdOrCtrl+W', 'Shift+CmdOrCtrl+D']);
+      return labels.map((label) => menu?.items.find((item) => item.label === label)?.accelerator ?? null);
+    }, postLabels)).toEqual([null, 'CmdOrCtrl+W', 'Shift+CmdOrCtrl+D']);
 
     await clickContextMenu(app, 'アーカイブ');
     await expect.poll(() => windowCount(app)).toBe(1);
@@ -2331,9 +2339,9 @@ const menuAccelerator = (app: ElectronApplication, label: string) =>
   app.evaluate(({Menu}, name) => Menu.getApplicationMenu()?.items.find((item) => item.label === 'ファイル')
     ?.submenu?.items.find((item) => item.label === name)?.accelerator, label);
 
-// 付箋の画面（設定の画面は除く）
+// 付箋の画面（設定の画面などは除く）
 const postPages = (app: ElectronApplication) =>
-  app.windows().filter((page) => !page.url().endsWith('/settings.html') && !page.url().endsWith('/menu.html'));
+  app.windows().filter((page) => !/\/(settings|menu|font)\.html$/.test(page.url()));
 
 // 内容が content の付箋の画面を探す
 const findPost = async (app: ElectronApplication, content: string) => {
@@ -2365,6 +2373,13 @@ const readStatus = (testInfo: TestInfo): Partial<AppStatus> | null => {
   }
 };
 
+// 起動する前に、状態ファイルを置いておく。folder がないと posts は捨てられるので、既定の付箋フォルダを入れる
+const writeStatus = (testInfo: TestInfo, status: object) => {
+  fs.mkdirSync(testInfo.outputPath('user-data'), {recursive: true});
+  fs.writeFileSync(testInfo.outputPath('user-data', 'status.json'),
+    JSON.stringify({folder: testInfo.outputPath('app', 'posts'), ...status}));
+};
+
 // アプリのメニューの「設定...」で設定の画面を開く（まだ開いていないとき用）
 const openSettings = async (app: ElectronApplication) => {
   const opened = app.waitForEvent('window');
@@ -2375,6 +2390,46 @@ const openSettings = async (app: ElectronApplication) => {
   await page.locator('#confirm-permanent-delete').waitFor();
   return page;
 };
+
+// 付箋の右クリックメニューの「フォント...」で、フォントを選ぶ画面を開く（その付箋でまだ開いていないとき用）
+const openFont = async (app: ElectronApplication, post: Page) => {
+  await stubContextMenu(app);
+  await app.evaluate(() => Reflect.deleteProperty(globalThis, 'contextMenu'));
+  const preview = post.locator('.preview');
+  const target = await preview.isVisible() ? preview : post.locator('#editor');
+  await target.click({button: 'right'});
+  await expect.poll(() => contextMenuLabels(app)).toContain('フォント...');
+  const opened = app.waitForEvent('window');
+  await clickContextMenu(app, 'フォント...');
+  const page = await opened;
+  await page.locator('#font-size').waitFor();
+  return page;
+};
+
+// 画面で選ばれているフォントの [種類, 大きさ]。種類は「標準」なら空文字
+const selectedFont = (page: Page) => Promise.all([
+  page.locator('#font-family').inputValue(), page.locator('#font-size').inputValue()
+]);
+
+// 一覧から、標準以外のフォントを 1 つ選んで、その名前を返す。入っているフォントは環境で違うので、名前は決めない
+const pickFamily = async (page: Page) => {
+  const options = page.locator('#font-family option');
+  await expect.poll(() => options.count()).toBeGreaterThan(1);
+  const family = await options.nth(1).getAttribute('value') ?? '';
+  await page.locator('#font-family').selectOption(family);
+  return family;
+};
+
+// 要素に付いている CSS の値
+const cssValue = (post: Page, selector: string, name: string) => post.locator(selector).first().evaluate((el, property) =>
+  el.ownerDocument.defaultView?.getComputedStyle(el).getPropertyValue(property) ?? '', name);
+
+// 要素に付いているフォントの {種類, 大きさ}。種類は先頭の名前だけにし、大きさは px の数にする
+const fontOf = async (post: Page, selector: string) => ({
+  family: (await cssValue(post, selector, 'font-family')).split(',')[0].replaceAll('"', ''),
+  size: parseFloat(await cssValue(post, selector, 'font-size'))
+});
+const STANDARD_FAMILY = 'Hiragino Kaku Gothic ProN';
 
 // フォルダ選択ダイアログの代わりに dir を返すようにして、設定の画面の「変更...」を押す
 const selectFolderInSettings = async (app: ElectronApplication, settings: Page, dir: string) => {
@@ -2556,6 +2611,46 @@ test.describe('設定', () => {
     expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(true);
   });
 
+  test('新しい付箋のフォントは新しく開く付箋だけに使い、次回起動時も引き継ぐこと', async ({launch, postsDir}) => {
+    let app = await launch();
+    await expect.poll(() => shownContents(app)).toEqual(['hello']);
+    let settings = await openSettings(app);
+    expect(await selectedFont(settings)).toEqual(['', '14']);
+    const family = await pickFamily(settings);
+    await settings.locator('#font-size').selectOption('20');
+
+    // アプリで作った .md と .txt、起動中に外から置いたファイルは、設定したフォントになる
+    await clickMenu(app, '新しい付箋');
+    await clickMenu(app, '新しいテキストの付箋');
+    fs.writeFileSync(path.join(postsDir, 'outside.txt'), '起動中');
+    await expect.poll(() => shownContents(app)).toEqual(['', '', 'hello', '起動中'].toSorted());
+    const fonts = async () => Object.fromEntries(await Promise.all(postPages(app).map(async (page) => {
+      const content = await page.locator('#editor').inputValue();
+      return [content, await fontOf(page, '#editor')];
+    })));
+    const changed = {family, size: 20};
+    expect(await fonts()).toEqual({'': changed, '起動中': changed, hello: {family: STANDARD_FAMILY, size: 14}});
+    await app.close();
+
+    // 止めているあいだに置いたファイルも、設定したフォントになる
+    fs.writeFileSync(path.join(postsDir, 'stopped.txt'), '停止中');
+    app = await launch();
+    await expect.poll(() => shownContents(app)).toEqual(['', '', 'hello', '停止中', '起動中'].toSorted());
+    settings = await openSettings(app);
+    expect(await selectedFont(settings)).toEqual([family, '20']);
+    const before = {'': changed, '起動中': changed, '停止中': changed, hello: {family: STANDARD_FAMILY, size: 14}};
+    expect(await fonts()).toEqual(before);
+
+    // 一度開いた付箋は、設定を変えて起動し直しても変わらない
+    await settings.locator('#font-family').selectOption('');
+    await settings.locator('#font-size').selectOption('10');
+    await app.close();
+    app = await launch();
+    await expect.poll(() => shownContents(app)).toHaveLength(5);
+    expect(await fonts()).toEqual(before);
+    await app.close();
+  });
+
   test.describe('削除の確認ダイアログ', () => {
     test.use({initialPosts: {'post_0.txt': 'a', 'post_1.txt': 'b'}});
 
@@ -2625,6 +2720,165 @@ test.describe('設定', () => {
       await expect.poll(() => readStatus(testInfo)?.confirmPermanentDelete).toBe(false);
       await app.close();
     });
+  });
+});
+
+test.describe('フォント', () => {
+  const MEMO = '# 見出し\n\n本文 `code`\n\n```\nblock\n```';
+  test.use({initialPosts: {'post_0.txt': 'hello', 'memo.md': MEMO}});
+
+  const openPosts = async (app: ElectronApplication) => {
+    await expect.poll(() => shownContents(app)).toEqual(['hello', MEMO].toSorted());
+    return {memo: await findPost(app, MEMO), other: await findPost(app, 'hello')};
+  };
+  const standard = {family: STANDARD_FAMILY, size: 14};
+
+  test('選んだ種類と大きさを、右クリックした付箋の入力欄とプレビューだけに反映し、標準に戻せること', async ({app, post: _post, postsDir}) => {
+    const {memo, other} = await openPosts(app);
+    const file = path.join(postsDir, 'memo.md');
+    const {mtimeMs} = fs.statSync(file);
+    const codeFamily = (await fontOf(memo, '.preview p code')).family;
+    const blockFamily = (await fontOf(memo, '.preview pre code')).family;
+
+    const fontPage = await openFont(app, memo);
+    await expect(fontPage).toHaveTitle('フォント');
+    expect(await selectedFont(fontPage)).toEqual(['', '14']);
+    expect(await fontPage.locator('html').evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+
+    // 種類だけを変えても、大きさは変わらない
+    const family = await pickFamily(fontPage);
+    await expect.poll(() => fontOf(memo, '#editor')).toEqual({family, size: 14});
+    expect(await fontOf(memo, '.preview p')).toEqual({family, size: 14});
+
+    // 大きさだけを変えても、種類は変わらない。見出しとコードは、本文との比率のまま変わる
+    await fontPage.locator('#font-size').selectOption('20');
+    await expect.poll(() => fontOf(memo, '#editor')).toEqual({family, size: 20});
+    expect(await fontOf(memo, '.preview p')).toEqual({family, size: 20});
+    expect(await fontOf(memo, '.preview h1')).toEqual({family, size: 24});
+    expect(await fontOf(memo, '.preview p code')).toEqual({family: codeFamily, size: 18});
+    expect(await fontOf(memo, '.preview pre code')).toEqual({family: blockFamily, size: 18});
+    expect(codeFamily).not.toBe(family);
+
+    expect(await fontOf(other, '#editor')).toEqual(standard);
+    expect(fs.readFileSync(file, 'utf8')).toBe(MEMO);
+    expect(fs.statSync(file).mtimeMs).toBe(mtimeMs);
+
+    await fontPage.locator('#font-family').selectOption('');
+    await fontPage.locator('#font-size').selectOption('14');
+    await expect.poll(() => fontOf(memo, '#editor')).toEqual(standard);
+    expect(await fontOf(memo, '.preview p')).toEqual(standard);
+  });
+
+  test('別の付箋で開くとその付箋用に開き直し、付箋を閉じるか Cmd+W で閉じること', async ({app, post: _post, postsDir}) => {
+    const {memo, other} = await openPosts(app);
+    const fontPages = () => app.windows().filter((page) => page.url().endsWith('/font.html'));
+    await (await openFont(app, memo)).locator('#font-size').selectOption('24');
+    const second = await openFont(app, other);
+    await expect.poll(() => fontPages().length).toBe(1);
+    expect(await selectedFont(second)).toEqual(['', '14']);
+
+    await focusPost(app, second);
+    await clickMenu(app, 'アーカイブ');
+    await expect.poll(() => fontPages().length).toBe(0);
+    expect(fs.existsSync(path.join(postsDir, 'post_0.txt'))).toBe(true);
+
+    await openFont(app, other);
+    await other.locator('.fa-archive').click();
+    await expect.poll(() => fontPages().length).toBe(0);
+    expect(await windowCount(app)).toBe(1);
+  });
+
+  test('保存していない編集を失わないこと', async ({app, post: _post}) => {
+    const {other} = await openPosts(app);
+    await other.locator('#editor').fill('編集中');
+    const fontPage = await openFont(app, other);
+    await fontPage.locator('#font-size').selectOption('24');
+    await expect.poll(() => fontOf(other, '#editor')).toEqual({...standard, size: 24});
+    await expect(other.locator('#editor')).toHaveValue('編集中');
+  });
+
+  test.describe('内容が収まらなくなったとき', () => {
+    const LINES = Array.from({length: 7}, (_, i) => `${i}`).join('\n');
+    test.use({initialPosts: {'post_0.txt': LINES}});
+
+    for (const autoResize of [true, false]) {
+      test(`高さの自動調整が${autoResize ? 'オンなら高さを広げる' : 'オフならスクロールできる'}こと`, async ({launch}, testInfo) => {
+        writeStatus(testInfo, {posts: {'post_0.txt': {bounds: {x: 100, y: 100, width: 200, height: 200}, autoResize}}});
+        const app = await launch();
+        const post = await app.firstWindow();
+        await expect(post.locator('#editor')).toHaveValue(LINES);
+        const layout = async () => ({
+          ...await post.locator('#editor').evaluate((el) => ({
+            windowHeight: el.ownerDocument.documentElement.clientHeight, overflows: el.scrollHeight > el.clientHeight
+          })),
+          overflow: await cssValue(post, '#editor', 'overflow-y')
+        });
+        const before = await layout();
+        expect(before.overflows).toBe(false);
+
+        const fontPage = await openFont(app, post);
+        await fontPage.locator('#font-size').selectOption('32');
+        if (autoResize) {
+          await expect.poll(async () => (await layout()).windowHeight).toBeGreaterThan(before.windowHeight);
+          await expect.poll(layout).toMatchObject({overflows: false, overflow: 'hidden'});
+        } else {
+          await expect.poll(layout).toEqual({windowHeight: before.windowHeight, overflows: true, overflow: 'auto'});
+        }
+        await app.close();
+        expect(readStatus(testInfo)?.posts?.['post_0.txt'].autoResize).toBe(autoResize);
+      });
+    }
+  });
+
+  test('一度も動かしていない付箋でも、次回起動時に引き継ぐこと', async ({launch}, testInfo) => {
+    let app = await launch();
+    const fontPage = await openFont(app, (await openPosts(app)).memo);
+    const family = await pickFamily(fontPage);
+    await fontPage.locator('#font-size').selectOption('18');
+    // 終了を待たずに、すぐ保存する
+    await expect.poll(() => readStatus(testInfo)?.posts?.['memo.md'].font).toEqual({family, size: 18});
+    await app.close();
+
+    // 動かすとできる幅と高さがない状態にしても、フォントは残る
+    const status = readStatus(testInfo);
+    writeStatus(testInfo, {...status, posts: {...status?.posts, 'memo.md': {...status?.posts?.['memo.md'], bounds: {}}}});
+    app = await launch();
+    const {memo, other} = await openPosts(app);
+    expect(await fontOf(memo, '#editor')).toEqual({family, size: 18});
+    expect(await fontOf(other, '#editor')).toEqual(standard);
+    expect(await selectedFont(await openFont(app, memo))).toEqual([family, '18']);
+    await app.close();
+  });
+
+  test('フォントの項目がない・値がおかしい状態ファイルでも起動し、おかしい項目だけを初期フォントにすること', async ({launch, postsDir}, testInfo) => {
+    const state = {bounds: {x: 100, y: 100, width: 200, height: 200}, autoResize: false};
+    fs.writeFileSync(path.join(postsDir, 'c.txt'), 'c');
+    fs.writeFileSync(path.join(postsDir, 'd.txt'), 'd');
+    writeStatus(testInfo, {
+      newPostFont: {family: 1, size: 20},
+      posts: {
+        // フォントの項目がない
+        'post_0.txt': state,
+        // 種類だけ、大きさだけがおかしい
+        'memo.md': {...state, font: {family: ['x'], size: 24}},
+        // パソコンにないフォント
+        'c.txt': {...state, font: {family: '存在しない "フォント" \\', size: 1000}}
+        // d.txt は状態がないので、新規作成時フォントになる
+      }
+    });
+    const app = await launch();
+    await expect.poll(() => shownContents(app)).toHaveLength(4);
+    expect(await fontOf(await findPost(app, 'hello'), '#editor')).toEqual(standard);
+    expect(await fontOf(await findPost(app, MEMO), '#editor')).toEqual({family: STANDARD_FAMILY, size: 24});
+    expect(await fontOf(await findPost(app, 'd'), '#editor')).toEqual({family: STANDARD_FAMILY, size: 20});
+
+    // パソコンにない種類は、次の候補の標準で表示する。選んだ名前は残す
+    const missing = await findPost(app, 'c');
+    expect(await cssValue(missing, '#editor', 'font-family')).toMatch(/^"存在しない .*", "Hiragino Kaku Gothic ProN", Meiryo/);
+    expect(await cssValue(missing, '#editor', 'font-size')).toBe('14px');
+    const fontPage = await openFont(app, missing);
+    await expect(fontPage.locator('#font-family option:checked')).toHaveText('存在しない "フォント" \\（見つかりません）');
+    await app.close();
   });
 });
 
