@@ -28,6 +28,8 @@ const menuWindowState = (app: ElectronApplication) => app.evaluate(({BrowserWind
 // メインプロセスで、ブラウザで開こうとした URL を記録しておく場所
 declare global {
   var openedUrls: string[] | undefined;
+  // record-tray.cjs が覚えておく、トレイのメニュー
+  var trayMenu: Electron.Menu | undefined;
 }
 
 // 実際にブラウザを開かないよう、開こうとした URL を記録するだけにする
@@ -2415,7 +2417,9 @@ test.describe('更新を確認', () => {
   // version がなければ、接続できないことにする。button は押したことにするボタン
   const check = (app: ElectronApplication, version: string | null, button: string) =>
     app.evaluate(async ({dialog, Menu, net}, args) => {
-      const labels = () => Menu.getApplicationMenu()?.items[0].submenu?.items.map(({label, enabled}) => ({label, enabled})) ?? [];
+      // macOS ではアプリ名のメニュー、Windows ではトレイのメニューにある
+      const menuItems = () => (process.platform === 'darwin' ? Menu.getApplicationMenu()?.items[0].submenu : globalThis.trayMenu)?.items ?? [];
+      const labels = () => menuItems().map(({label, enabled}) => ({label, enabled}));
       const shown: Pick<Electron.MessageBoxOptions, 'message' | 'detail' | 'buttons'>[] = [];
       const urls: string[] = [];
       Object.assign(net, {fetch: async (url: string) => {
@@ -2425,7 +2429,7 @@ test.describe('更新を確認', () => {
         }
         return Response.json({
           tag_name: `v${args.version}`,
-          assets: [{name: 'markit-mac-arm64.dmg', size: 1, digest: `sha256:${'0'.repeat(64)}`}]
+          assets: ['markit-mac-arm64.dmg', 'markit-win-x64.zip'].map((name) => ({name, size: 1, digest: `sha256:${'0'.repeat(64)}`}))
         });
       }});
       Object.assign(dialog, {showMessageBox: async ({message, detail, buttons, cancelId}: Electron.MessageBoxOptions) => {
@@ -2434,7 +2438,7 @@ test.describe('更新を確認', () => {
         return {response: index >= 0 ? index : cancelId ?? 0, checkboxChecked: false};
       }});
 
-      Menu.getApplicationMenu()?.items[0].submenu?.items.find((item) => item.label === '更新を確認...')?.click();
+      menuItems().find((item) => item.label === '更新を確認...')?.click();
       const during = labels().find(({label}) => label.startsWith('更新を'));
       const deadline = Date.now() + 5000;
       while (!labels().some(({label}) => label === '更新を確認...') && Date.now() < deadline) {
@@ -2444,7 +2448,13 @@ test.describe('更新を確認', () => {
       return {during, shown, urls, after: labels().find(({label}) => label.startsWith('更新を'))};
     }, {version, button});
 
-  test.skip(!isMac, 'macOS のメニューだけにあるため');
+  test.skip(!isMac && process.platform !== 'win32', 'macOS と Windows のメニューだけにあるため');
+
+  test('Windows ではトレイのメニューの「markit について」の次に出すこと', async ({app, post: _post}) => {
+    test.skip(process.platform !== 'win32', 'Windows のトレイの確認のため');
+    const labels = await app.evaluate(() => globalThis.trayMenu?.items.map(({label}) => label) ?? []);
+    expect(labels.slice(-3)).toEqual(['markit について', '更新を確認...', '終了']);
+  });
 
   test('最新なら「更新」を出さずに知らせ、確認のあいだは項目を押せなくすること', async ({app, post: _post, appDir}) => {
     const {version} = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')) as {version: string};
@@ -2457,22 +2467,39 @@ test.describe('更新を確認', () => {
     });
   });
 
-  test('新しい版があれば知らせ、「更新」を選んだときだけダウンロードし、失敗したら知らせること', async ({app, post: _post}) => {
-    test.skip(process.arch !== 'arm64', '入れ替えられるのは Apple Silicon 版だけのため');
-    // 配布版として動いていることにする。偽の dmg は大きさもハッシュも合わないので、入れ替えには進まない
+  test('新しい版があれば知らせ、「更新」を選んだときだけダウンロードし、失敗したら知らせること', async ({app, post: _post}, testInfo) => {
+    test.skip(process.arch !== (isMac ? 'arm64' : 'x64'), '入れ替えられるのは Apple Silicon 版と Windows の x64 版だけのため');
+    // 配布版として動いていることにする。偽のファイルは大きさもハッシュも合わないので、入れ替えには進まない
     await app.evaluate(({app: electronApp}) => {
       Object.defineProperty(electronApp, 'isPackaged', {value: true});
     });
+    // Windows では、入れ替えられるフォルダから起動していることにする
+    const folder = testInfo.outputPath('installed/markit');
+    if (!isMac) {
+      fs.mkdirSync(path.join(folder, 'resources'), {recursive: true});
+      fs.writeFileSync(path.join(folder, 'markit.exe'), '');
+      fs.writeFileSync(path.join(folder, 'resources/markit-files.txt'), 'markit.exe\nresources\nresources/markit-files.txt\n');
+      await app.evaluate(({app: electronApp}, exe) => {
+        const getPath = electronApp.getPath.bind(electronApp);
+        electronApp.getPath = (name) => name === 'exe' ? exe : getPath(name);
+      }, path.join(folder, 'markit.exe'));
+    }
 
     const later = await check(app, '999.0.0', 'あとで');
     expect(later.shown).toMatchObject([{message: '新しいバージョンがあります。', buttons: ['更新', 'あとで']}]);
     expect(later.shown[0].detail).toContain('→ 999.0.0');
+    expect(later.shown[0].detail).toContain(isMac ? '自動で再起動します' : 'いったん終了します');
     expect(later.urls).toHaveLength(1);
 
     const updated = await check(app, '999.0.0', '更新');
-    expect(updated.urls[1]).toBe('https://github.com/nakahashi/markit/releases/download/v999.0.0/markit-mac-arm64.dmg');
+    expect(updated.urls[1]).toBe(`https://github.com/nakahashi/markit/releases/download/v999.0.0/${isMac ? 'markit-mac-arm64.dmg' : 'markit-win-x64.zip'}`);
     expect(updated.shown[1]).toMatchObject({message: 'markit を更新できませんでした。', detail: expect.stringContaining('壊れています')});
     expect(updated.after).toEqual({label: '更新を確認...', enabled: true});
+    if (!isMac) {
+      // 作業用のフォルダと記録を残さない
+      expect(fs.readdirSync(path.dirname(folder))).toEqual(['markit']);
+      expect(fs.existsSync(testInfo.outputPath('user-data/update.json'))).toBe(false);
+    }
   });
 
   test('自動で入れ替えられないときは、ダウンロードページを開くこと', async ({app, post: _post}) => {

@@ -113,6 +113,8 @@ git diff .github/workflows
   リリースのたびに直す必要はありませんが、dmg や zip の名前を変えるとリンクが切れます。
 - **アプリの「更新を確認...」**も最新のリリースを見ます。公開しても、使っている人に自動では知らせません。
   dmg の名前、アプリの名前（`markit.app`）、バンドル ID、タグの形（`v0.1.2`）を変えると、前の版のメニューから更新できなくなります。
+  Windows では、zip の名前（`markit-win-x64.zip`）、zip の中のフォルダの名前（`markit-win32-x64`）、`markit.exe` の名前、その製品名（`markit`）とバージョン（`package.json` の `version` と同じ）、タグの形がこれに当たります。
+  zip の中の `resources/markit-files.txt`（`npm run pac:win` の最後に [win/write-file-list.mjs](../win/write-file-list.mjs) が作る、ファイルの一覧）がなかったり、実際の中身と違ったりすると、その版から先に更新できなくなります。一覧を作った後に、ファイルを足さないでください。
 - **dmg を手元で作るだけ**なら `npm run dist`。`lib/` に出力します（git の管理対象外）。
 - **dmg の見た目**は `dmg/` にあります。アイコンの位置とウィンドウの大きさは `appdmg.json`、背景の説明文は `background.html` です。
   `background.html` を直したら `npm run dmg:background` で PNG を作り直し、PNG もコミットします。

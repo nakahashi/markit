@@ -40,7 +40,7 @@ export const test = base.extend<Fixtures>({
     await use(async () => {
       const app = await electron.launch({
         // 作業中のアプリからフォーカスを奪わないよう、no-focus.cjs をアプリ本体より先に読み込む
-        args: ['-r', path.join(__dirname, 'no-focus.cjs'), appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`]
+        args: ['-r', path.join(__dirname, 'no-focus.cjs'), '-r', path.join(__dirname, 'record-tray.cjs'), appDir, `--user-data-dir=${testInfo.outputPath('user-data')}`]
       });
       // 本物のダイアログで止まらないよう、キャンセルを選んだことにする。中身を確かめるテストは、それぞれで差し替える
       await app.evaluate(({dialog}) => {

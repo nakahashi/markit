@@ -12,7 +12,7 @@
     "pac": "electron-vite build && electron-packager . markit --out=lib/bin --platform=darwin --arch=arm64 --icon=icons/note.icns --overwrite --ignore=\"^/(?!(out|package\\\\.json)(/|$))\" && npm run fuses && codesign --force --deep --sign - lib/bin/markit-darwin-arm64/markit.app",
     "fuses": "electron-fuses write --app lib/bin/markit-darwin-arm64/markit.app RunAsNode=off EnableNodeOptionsEnvironmentVariable=off EnableNodeCliInspectArguments=off EnableEmbeddedAsarIntegrityValidation=on OnlyLoadAppFromAsar=on",
     "dist": "npm run pac && rm -f lib/markit-mac-arm64.dmg && appdmg dmg/appdmg.json lib/markit-mac-arm64.dmg",
-    "pac:win": "electron-vite build && electron-packager . markit --out=lib/bin --platform=win32 --arch=x64 --icon=icons/note.ico --overwrite --ignore=\"^/(?!(out|package\\.json|icons)(/|$))\" --ignore=\"^/icons/(?!tray)\" --win32metadata.CompanyName=nakahashi --win32metadata.FileDescription=markit && npm run fuses:win",
+    "pac:win": "electron-vite build && electron-packager . markit --out=lib/bin --platform=win32 --arch=x64 --icon=icons/note.ico --overwrite --ignore=\"^/(?!(out|package\\.json|icons)(/|$))\" --ignore=\"^/icons/(?!tray)\" --win32metadata.CompanyName=nakahashi --win32metadata.FileDescription=markit && npm run fuses:win && node win/write-file-list.mjs",
     "fuses:win": "electron-fuses write --app lib/bin/markit-win32-x64/markit.exe RunAsNode=off EnableNodeOptionsEnvironmentVariable=off EnableNodeCliInspectArguments=off EnableEmbeddedAsarIntegrityValidation=on OnlyLoadAppFromAsar=on",
     "dist:win": "npm run pac:win && tar -a -c -f lib/markit-win-x64.zip -C lib/bin markit-win32-x64",
     "dmg:background": "electron dmg/render-background.cjs",
